@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
 import type { TemplateId } from '../shared/types.js';
-import { KOBO_MODELS_BY_CODE } from '../server/device/kobo-models.js';
+import { KOBO_MODELS_BY_CODE, PREVIEW_DEVICES } from '../server/device/kobo-models.js';
 import { RenderEngine } from '../server/render/engine.js';
 import { FontManager } from '../server/render/fonts.js';
 import { TEMPLATE_PLUGINS } from '../server/templates/registry.js';
@@ -31,7 +31,6 @@ describe('Typst E-Ink Render Engine', () => {
   let tmpFontsDir: string;
   let engine: RenderEngine;
   const clara2e = KOBO_MODELS_BY_CODE['386'];
-  const libra2 = KOBO_MODELS_BY_CODE['384'];
 
   before(() => {
     tmpFontsDir = mkdtempSync(join(tmpdir(), 'eink-board-fonts-test-'));
@@ -71,15 +70,37 @@ describe('Typst E-Ink Render Engine', () => {
     }
   });
 
-  it('scales cleanly to 7" Kobo Libra 2 (1264x1680) while staying on 1 page', async () => {
-    const res = await engine.render({
-      templateId: 'recipe-kitchen',
-      data: TEMPLATE_PLUGINS['recipe-kitchen'].meta.defaultData,
-      device: libra2,
-    });
-    assert.equal(res.meta.pages, 1);
-    assert.equal(res.meta.width, 1264);
-    assert.equal(res.meta.height, 1680);
+  it('scales all 6 templates cleanly across Libra 7", Sage 8", and Elipsa 10.3" without overflow', async () => {
+    const ids: TemplateId[] = [
+      'recipe-kitchen',
+      'focus-card',
+      'market-receipt',
+      'gallery-poster',
+      'botanical-poster',
+      'reading-excerpt',
+    ];
+    const targetDevices = PREVIEW_DEVICES.filter((d) => d.id !== clara2e.id);
+    assert.equal(targetDevices.length, 3, 'Expected Libra 2, Sage, and Elipsa 2E in PREVIEW_DEVICES');
+
+    for (const device of targetDevices) {
+      for (const id of ids) {
+        const res = await engine.render({
+          templateId: id,
+          data: TEMPLATE_PLUGINS[id].meta.defaultData,
+          device,
+          useCache: false,
+        });
+        assert.equal(res.meta.pages, 1, `${id} on ${device.name} should fit on 1 page`);
+        assert.equal(res.meta.overflow, false, `${id} on ${device.name} should not overflow`);
+        assert.equal(res.meta.width, device.width, `${id} width on ${device.name}`);
+        assert.equal(res.meta.height, device.height, `${id} height on ${device.name}`);
+
+        const imgMeta = await sharp(res.pngBuffer).metadata();
+        assert.equal(imgMeta.width, device.width, `${id} PNG width on ${device.name}`);
+        assert.equal(imgMeta.height, device.height, `${id} PNG height on ${device.name}`);
+        assert.equal(imgMeta.channels, 1, `${id} PNG channels on ${device.name}`);
+      }
+    }
   });
 
   it('detects single-page overflow accurately while still returning a 1st-page preview PNG', async () => {

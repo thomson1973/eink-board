@@ -14,9 +14,16 @@
 #let stroke-heavy = 1.25pt + black
 #let stroke-dash = (paint: black, thickness: 0.45pt, dash: (2pt, 2pt))
 
-#let serif-fonts = ("Noto Serif CJK TC", "Noto Serif TC", "Songti TC", "STSong", "EB Garamond", "Baskerville", "Georgia")
-#let latin-serif = ("EB Garamond", "Baskerville", "Georgia", "Noto Serif CJK TC", "Noto Serif TC", "Songti TC")
+#let serif-fonts = ("Noto Serif CJK TC", "Noto Serif TC", "Songti TC", "STSong", "PMingLiU", "Microsoft JhengHei", "EB Garamond", "Baskerville", "Georgia")
+#let latin-serif = ("EB Garamond", "Baskerville", "Georgia", "Noto Serif CJK TC", "Noto Serif TC", "Songti TC", "PMingLiU")
 #let sans-fonts = ("Noto Sans CJK TC", "Noto Sans TC", "PingFang TC", "Hiragino Sans GB", "Microsoft JhengHei", "STHeiti", "Avenir Next")
-#let mono-fonts = ("IBM Plex Mono", "Menlo", "Consolas", "Courier New", "Noto Sans CJK TC", "Noto Sans TC", "PingFang TC")
+#let mono-fonts = ("IBM Plex Mono", "Menlo", "Consolas", "Courier New", "Noto Sans CJK TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei")
 
 #let px-to-in(px, ppi) = (px / ppi) * 1in
+
+// 以 Kobo Clara 2E (6", 1072px @ 300 PPI = 3.573in) 為 1.0 基準的螢幕物理寬度縮放比
+// Libra 7" ≈ 1.18, Sage 8" ≈ 1.34, Elipsa 10.3" ≈ 1.73
+#let layout-scale(device) = calc.max(0.85, (device.width / device.ppi) / (1072 / 300))
+
+// 溫和字級縮放：6" 維持實機精校基準，大螢幕（Sage / Elipsa）適度放大字級並保留充裕留白
+#let type-scale(device) = 1 + (layout-scale(device) - 1) * 0.45
