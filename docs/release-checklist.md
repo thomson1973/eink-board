@@ -19,7 +19,7 @@
 - [x] 建立 GitHub repository（`thomson1973/eink-board`），並補上 `package.json` 的 `repository`、`homepage`、`bugs` 欄位。
 - [x] 以 `npm pack` 產生的 `.tgz` 在乾淨 Windows 環境（Node.js 24+，無 `typst` CLI）實測 `npx` 啟動、偵測、印製與退片通過。
 - [x] 確認 npm registry 上 `eink-board` 名稱可用（`GET https://registry.npmjs.org/eink-board` 回傳 `404 Not Found`）。
-- [ ] 首次 `npm publish` 完成後，在 `README.md` 補上 npm 版本 badge 與 `npx eink-board` 快速啟動指令。
+- [x] 首次 `npm publish`（`eink-board@0.1.0`）完成，並已於 `README.md` 補上 npm 版本 badge 與 `npx eink-board` 快速啟動指令。
 
 ## 3. 跨平台與裝置驗證
 - [x] **macOS**：已實機驗證 Kobo Clara 2E（`/Volumes/KOBOeReader`、`.kobo/version`、`[PowerOptions]`、冪等備份、單卡／輪播部署、寫後清除 `._*`、SHA-256 驗證、一鍵還原、`diskutil eject`）。

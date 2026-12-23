@@ -9,6 +9,7 @@
 喚醒時是閱讀器，休眠時是安靜的態度。
 
 <p>
+  <a href="https://www.npmjs.com/package/eink-board"><img src="https://img.shields.io/npm/v/eink-board?style=flat-square&color=141414" alt="npm version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-141414?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D24-141414?style=flat-square" alt="Node.js >= 24" />
   <img src="https://img.shields.io/badge/device-Kobo%20E--Ink-5E5952?style=flat-square" alt="Device: Kobo E-Ink" />
@@ -56,13 +57,23 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 
 - **Node.js `>= 24.0.0`**
 
-### 安裝與啟動
+### 一行直接啟動（推薦）
 
 ```bash
-# 安裝相依套件
-npm install
+npx eink-board
+```
 
-# 建置前後端產物並啟動本機印刷台（預設開啟瀏覽器）
+或全域安裝後隨時使用 `eink-board` 指令：
+
+```bash
+npm install -g eink-board
+eink-board
+```
+
+### 從原始碼建置與開發
+
+```bash
+npm install
 npm run build
 npm start
 ```
@@ -75,7 +86,7 @@ npm run dev
 
 ## CLI 指令
 
-建置完成後，可直接透過 `node bin/eink-board.mjs`（或全域安裝後的 `eink-board`）操作：
+可透過 `npx eink-board` 或全域安裝後的 `eink-board` 直接操作：
 
 ```bash
 eink-board [--port=3210] [--no-open]   # 啟動本機 Web UI 印刷台
