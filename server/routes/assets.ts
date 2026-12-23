@@ -40,5 +40,15 @@ export function createAssetsRoute(ctx: AppContext): Hono {
     });
   });
 
+  app.delete('/:id', (c) => {
+    const id = c.req.param('id');
+    const result = ctx.assetsRepo.delete(id);
+    if (!result.deleted) {
+      return c.json({ error: '找不到圖片資產' }, 404);
+    }
+    ctx.renderEngine.clearCache();
+    return c.json({ ok: true, id, clearedCardIds: result.clearedCardIds });
+  });
+
   return app;
 }

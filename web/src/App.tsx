@@ -17,6 +17,7 @@ import type {
 import {
   convertNotesToCards,
   createCard,
+  deleteAsset,
   deleteCard,
   deleteReadingNote,
   deployToKobo,
@@ -82,6 +83,7 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ cardId: string; card: CardRecord } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
@@ -249,19 +251,26 @@ export function App() {
     setCards((prev) => prev.map((c) => (c.id === cardId ? updatedLocal : c)));
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    pendingSaveRef.current = { cardId, card: updatedLocal };
     setSaving(true);
     saveTimerRef.current = window.setTimeout(async () => {
+      const pending = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      if (!pending) {
+        setSaving(false);
+        return;
+      }
       try {
-        const saved = await updateCard(cardId, {
-          kind: updatedLocal.kind,
-          title: updatedLocal.title,
-          tags: updatedLocal.tags,
-          data: updatedLocal.data,
-          notesMarkdown: updatedLocal.notesMarkdown,
-          assetId: updatedLocal.assetId,
-          inDeck: updatedLocal.inDeck,
+        const saved = await updateCard(pending.cardId, {
+          kind: pending.card.kind,
+          title: pending.card.title,
+          tags: pending.card.tags,
+          data: pending.card.data,
+          notesMarkdown: pending.card.notesMarkdown,
+          assetId: pending.card.assetId,
+          inDeck: pending.card.inDeck,
         });
-        setCards((prev) => prev.map((c) => (c.id === cardId ? saved : c)));
+        setCards((prev) => prev.map((c) => (c.id === pending.cardId ? saved : c)));
       } catch (err) {
         showToast('error', err instanceof Error ? err.message : '儲存失敗');
       } finally {
@@ -317,6 +326,36 @@ export function App() {
       showToast('ok', `已載入圖片「${asset.filename}」`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '上傳失敗');
+    }
+  };
+
+  const handleDeleteAsset = async (asset: AssetRecord) => {
+    try {
+      if (pendingSaveRef.current && pendingSaveRef.current.card.assetId === asset.id) {
+        pendingSaveRef.current = {
+          ...pendingSaveRef.current,
+          card: { ...pendingSaveRef.current.card, assetId: null },
+        };
+      }
+      const res = await deleteAsset(asset.id);
+      const clearedSet = new Set(res.clearedCardIds);
+      setAssets((prev) => prev.filter((a) => a.id !== asset.id));
+      setCards((prev) =>
+        prev.map((c) =>
+          c.assetId === asset.id || clearedSet.has(c.id) ? { ...c, assetId: null } : c,
+        ),
+      );
+      if (res.clearedCardIds.length > 0) {
+        showToast(
+          'ok',
+          `已刪除圖片「${asset.filename}」，並將 ${res.clearedCardIds.length} 張引用卡片恢復為模板預設圖`,
+        );
+      } else {
+        showToast('ok', `已刪除圖片「${asset.filename}」`);
+      }
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '刪除圖片失敗');
+      throw err;
     }
   };
 
@@ -594,12 +633,14 @@ export function App() {
           {selectedCard && activeTemplate ? (
             <CardEditor
               card={selectedCard}
+              cards={cards}
               template={activeTemplate}
               assets={assets}
               saving={saving}
               onChangeCard={handleChangeCard}
               onPromoteToLibrary={() => void handlePromoteToLibrary()}
               onUploadImage={handleUploadImage}
+              onDeleteAsset={handleDeleteAsset}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-[#8A847A]">

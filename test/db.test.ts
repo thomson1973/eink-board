@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import sharp from 'sharp';
+import { reorderArray } from '../shared/reorder.js';
 import { resolveAppPaths } from '../server/config/paths.js';
 import { AssetsRepo } from '../server/db/assets.repo.js';
 import { CardsRepo } from '../server/db/cards.repo.js';
@@ -83,6 +84,51 @@ describe('SQLite Data Layer', () => {
     assert.equal(first.id, second.id);
     assert.equal(first.width, 64);
     assert.equal(first.height, 64);
+  });
+
+  it('deletes uploaded asset file and clears referencing cards', async () => {
+    const pngBuf = await sharp({
+      create: { width: 48, height: 48, channels: 3, background: { r: 100, g: 120, b: 140 } },
+    })
+      .png()
+      .toBuffer();
+
+    const asset = await assetsRepo.saveBuffer(pngBuf, 'deletable.png');
+    const storage = assetsRepo.getStoragePath(asset.id);
+    assert.ok(storage);
+    assert.equal(existsSync(storage.path), true);
+
+    const card = cardsRepo.create({
+      kind: 'library',
+      templateId: 'gallery-poster',
+      title: '引用測試海報',
+      data: { title: '引用測試海報' },
+      assetId: asset.id,
+    });
+
+    const refs = assetsRepo.getReferencingCards(asset.id);
+    assert.deepEqual(refs.map((r) => r.id), [card.id]);
+
+    const res = assetsRepo.delete(asset.id);
+    assert.equal(res.deleted, true);
+    assert.deepEqual(res.clearedCardIds, [card.id]);
+    assert.equal(assetsRepo.getById(asset.id), null);
+    assert.equal(existsSync(storage.path), false);
+    assert.equal(cardsRepo.getById(card.id)?.assetId, null);
+
+    // 再次刪除應回傳 deleted: false
+    assert.deepEqual(assetsRepo.delete(asset.id), { deleted: false, clearedCardIds: [] });
+  });
+
+  it('reorders list items accurately for before/after drop positions', () => {
+    const items = ['A', 'B', 'C', 'D'];
+    assert.deepEqual(reorderArray(items, 0, 2, 'before'), ['B', 'A', 'C', 'D']);
+    assert.deepEqual(reorderArray(items, 0, 2, 'after'), ['B', 'C', 'A', 'D']);
+    assert.deepEqual(reorderArray(items, 3, 1, 'before'), ['A', 'D', 'B', 'C']);
+    assert.deepEqual(reorderArray(items, 3, 1, 'after'), ['A', 'B', 'D', 'C']);
+    // Dropping on adjacent no-op slots keeps original order
+    assert.deepEqual(reorderArray(items, 1, 0, 'after'), ['A', 'B', 'C', 'D']);
+    assert.deepEqual(reorderArray(items, 1, 2, 'before'), ['A', 'B', 'C', 'D']);
   });
 
   it('records and queries latest device deployment', () => {

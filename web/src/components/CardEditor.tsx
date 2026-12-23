@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Archive,
   Check,
   ChevronDown,
@@ -8,8 +9,9 @@ import {
   Plus,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type {
   AssetRecord,
   CardRecord,
@@ -17,15 +19,18 @@ import type {
   ImageDitherStyle,
   TemplateMeta,
 } from '../../../shared/types';
+import { SortableItem, useSortableList } from './SortableList';
 
 interface CardEditorProps {
   card: CardRecord;
+  cards: CardRecord[];
   template: TemplateMeta;
   assets: AssetRecord[];
   saving: boolean;
   onChangeCard: (patch: Partial<CardRecord>) => void;
   onPromoteToLibrary: () => void;
   onUploadImage: (file: File) => Promise<void>;
+  onDeleteAsset: (asset: AssetRecord) => Promise<void>;
 }
 
 const inputBaseCls =
@@ -35,16 +40,48 @@ const labelCls = 'block font-mono-tech text-[10px] font-medium uppercase trackin
 
 export function CardEditor({
   card,
+  cards,
   template,
   assets,
   saving,
   onChangeCard,
   onPromoteToLibrary,
   onUploadImage,
+  onDeleteAsset,
 }: CardEditorProps) {
   const [notesOpen, setNotesOpen] = useState(Boolean(card.notesMarkdown));
   const [uploading, setUploading] = useState(false);
+  const [confirmDeleteAsset, setConfirmDeleteAsset] = useState<AssetRecord | null>(null);
+  const [deletingAsset, setDeletingAsset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteAsset) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingAsset) {
+        setConfirmDeleteAsset(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteAsset, deletingAsset]);
+
+  const referencingCards = confirmDeleteAsset
+    ? cards.filter((c) => c.assetId === confirmDeleteAsset.id)
+    : [];
+
+  const handleConfirmDeleteAsset = async () => {
+    if (!confirmDeleteAsset) return;
+    setDeletingAsset(true);
+    try {
+      await onDeleteAsset(confirmDeleteAsset);
+      setConfirmDeleteAsset(null);
+    } catch {
+      // 錯誤訊息已由外層 toast 顯示，維持對話框開啟供使用者決定
+    } finally {
+      setDeletingAsset(false);
+    }
+  };
 
   const data = card.data as Record<string, unknown>;
 
@@ -165,21 +202,35 @@ export function CardEditor({
                 }}
                 className="rounded border border-dashed border-[#C9C1B3] bg-[#FAF8F4] p-3"
               >
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1">
                   {assets.map((asset) => {
                     const active = card.assetId === asset.id;
+                    const usageCount = cards.filter((c) => c.assetId === asset.id).length;
                     return (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        onClick={() => onChangeCard({ assetId: asset.id })}
-                        className={`relative h-14 w-14 shrink-0 cursor-pointer overflow-hidden rounded border-2 transition ${
-                          active ? 'border-[#141414]' : 'border-transparent opacity-75 hover:opacity-100'
-                        }`}
-                        title={`${asset.filename} (${asset.width}×${asset.height})`}
-                      >
-                        <img src={asset.url} alt={asset.filename} className="h-full w-full object-cover" />
-                      </button>
+                      <div key={asset.id} className="group relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onChangeCard({ assetId: asset.id })}
+                          className={`relative block h-14 w-14 cursor-pointer overflow-hidden rounded border-2 transition ${
+                            active ? 'border-[#141414]' : 'border-transparent opacity-75 hover:opacity-100'
+                          }`}
+                          title={`${asset.filename} (${asset.width}×${asset.height})${usageCount > 0 ? ` · 已被 ${usageCount} 張卡片使用` : ''}`}
+                        >
+                          <img src={asset.url} alt={asset.filename} className="h-full w-full object-cover" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteAsset(asset);
+                          }}
+                          aria-label={`刪除圖片 ${asset.filename}`}
+                          title={`刪除圖片「${asset.filename}」`}
+                          className="absolute -right-1 -top-1 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border border-white bg-[#141414]/85 text-white opacity-0 shadow-xs transition hover:bg-[#B53B24] focus:opacity-100 group-hover:opacity-100"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
                     );
                   })}
                   <button
@@ -345,6 +396,96 @@ export function CardEditor({
           </div>
         </div>
       </div>
+
+      {/* 刪除圖片資產確認對話框 */}
+      {confirmDeleteAsset && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-asset-dialog-title"
+          onClick={() => {
+            if (!deletingAsset) setConfirmDeleteAsset(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-lg border border-[#DFD9CE] bg-[#FAF8F4] p-5 shadow-xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="h-16 w-16 shrink-0 overflow-hidden rounded border border-[#DFD9CE] bg-white">
+                <img
+                  src={confirmDeleteAsset.url}
+                  alt={confirmDeleteAsset.filename}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="delete-asset-dialog-title"
+                  className="font-editorial text-sm font-bold text-[#141414]"
+                >
+                  確定要刪除這張圖片？
+                </h3>
+                <p className="mt-1 truncate font-mono-tech text-[11px] text-[#5E5952]">
+                  {confirmDeleteAsset.filename}
+                </p>
+                <p className="mt-0.5 font-mono-tech text-[10px] text-[#8A847A]">
+                  {confirmDeleteAsset.width}×{confirmDeleteAsset.height} px ·{' '}
+                  {Math.max(1, Math.round(confirmDeleteAsset.sizeBytes / 1024))} KB
+                </p>
+              </div>
+            </div>
+
+            {referencingCards.length > 0 ? (
+              <div className="mt-4 rounded border border-[#E6C596] bg-[#FFF8EC] p-3 text-xs text-[#7A4B10]">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C47C2B]" />
+                  <span>目前有 {referencingCards.length} 張卡片正在使用此圖片</span>
+                </div>
+                <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-[11px]">
+                  {referencingCards.slice(0, 5).map((refCard) => (
+                    <li key={refCard.id} className="truncate">
+                      {refCard.title}
+                      {refCard.id === card.id ? '（目前編輯中）' : ''}
+                    </li>
+                  ))}
+                  {referencingCards.length > 5 && (
+                    <li>以及其他 {referencingCards.length - 5} 張卡片</li>
+                  )}
+                </ul>
+                <p className="mt-2 text-[11px] leading-relaxed text-[#8C5B1A]">
+                  刪除後這些卡片會自動恢復為模板預設範例圖，且本機圖檔將永久移除無法復原。
+                </p>
+              </div>
+            ) : (
+              <p className="mt-4 rounded border border-[#E5DFD3] bg-white px-3 py-2 text-xs text-[#5E5952]">
+                此圖片目前未被任何卡片使用，刪除後本機圖檔將永久移除無法復原。
+              </p>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingAsset}
+                onClick={() => setConfirmDeleteAsset(null)}
+                className="cursor-pointer rounded border border-[#D4CEC2] bg-white px-3 py-1.5 text-xs font-medium text-[#141414] transition hover:border-[#141414] disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={deletingAsset}
+                onClick={() => void handleConfirmDeleteAsset()}
+                className="flex cursor-pointer items-center gap-1.5 rounded bg-[#B53B24] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#962E1B] disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{deletingAsset ? '刪除中...' : '確認刪除'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -359,6 +500,11 @@ function RecipeForm({
 }) {
   const ingredients = (data.ingredients as Array<{ name: string; amount: string }>) || [];
   const steps = (data.steps as Array<{ title: string; time: string; body: string }>) || [];
+
+  const ingredientSort = useSortableList('recipe-ingredients', ingredients, (next) =>
+    setField('ingredients', next),
+  );
+  const stepSort = useSortableList('recipe-steps', steps, (next) => setField('steps', next));
 
   return (
     <div className="space-y-4">
@@ -437,40 +583,45 @@ function RecipeForm({
         </div>
         <div className="space-y-1.5">
           {ingredients.map((item, idx) => (
-            <div key={idx} className="flex items-center gap-2">
-              <input
-                className={`${inputBaseCls} min-w-0 flex-1`}
-                placeholder="食材名稱"
-                value={item.name}
-                onChange={(e) => {
-                  const next = [...ingredients];
-                  next[idx] = { ...item, name: e.target.value };
-                  setField('ingredients', next);
-                }}
-              />
-              <input
-                className={`${inputBaseCls} w-28 shrink-0`}
-                placeholder="份量"
-                value={item.amount}
-                onChange={(e) => {
-                  const next = [...ingredients];
-                  next[idx] = { ...item, amount: e.target.value };
-                  setField('ingredients', next);
-                }}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setField(
-                    'ingredients',
-                    ingredients.filter((_, i) => i !== idx),
-                  )
-                }
-                className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <SortableItem key={idx} controller={ingredientSort} index={idx}>
+              {(dragHandle) => (
+                <div className="flex items-center gap-1.5">
+                  {dragHandle}
+                  <input
+                    className={`${inputBaseCls} min-w-0 flex-1`}
+                    placeholder="食材名稱"
+                    value={item.name}
+                    onChange={(e) => {
+                      const next = [...ingredients];
+                      next[idx] = { ...item, name: e.target.value };
+                      setField('ingredients', next);
+                    }}
+                  />
+                  <input
+                    className={`${inputBaseCls} w-28 shrink-0`}
+                    placeholder="份量"
+                    value={item.amount}
+                    onChange={(e) => {
+                      const next = [...ingredients];
+                      next[idx] = { ...item, amount: e.target.value };
+                      setField('ingredients', next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setField(
+                        'ingredients',
+                        ingredients.filter((_, i) => i !== idx),
+                      )
+                    }
+                    className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </SortableItem>
           ))}
         </div>
       </div>
@@ -488,56 +639,61 @@ function RecipeForm({
           </button>
         </div>
         {steps.map((step, idx) => (
-          <div key={idx} className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
-            <div className="flex items-center gap-2">
-              <span className="font-mono-tech flex h-5 w-6 shrink-0 items-center justify-center rounded-xs bg-[#141414] text-[10px] font-bold text-white">
-                {String(idx + 1).padStart(2, '0')}
-              </span>
-              <input
-                className={`${inputBaseCls} min-w-0 flex-1`}
-                placeholder="步驟短標題"
-                value={step.title}
-                onChange={(e) => {
-                  const next = [...steps];
-                  next[idx] = { ...step, title: e.target.value };
-                  setField('steps', next);
-                }}
-              />
-              <input
-                className={`${inputBaseCls} w-24 shrink-0`}
-                placeholder="時間如 7m"
-                value={step.time}
-                onChange={(e) => {
-                  const next = [...steps];
-                  next[idx] = { ...step, time: e.target.value };
-                  setField('steps', next);
-                }}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setField(
-                    'steps',
-                    steps.filter((_, i) => i !== idx),
-                  )
-                }
-                className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <textarea
-              rows={2}
-              className={inputCls}
-              placeholder="精簡執行步驟"
-              value={step.body}
-              onChange={(e) => {
-                const next = [...steps];
-                next[idx] = { ...step, body: e.target.value };
-                setField('steps', next);
-              }}
-            />
-          </div>
+          <SortableItem key={idx} controller={stepSort} index={idx}>
+            {(dragHandle) => (
+              <div className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
+                <div className="flex items-center gap-1.5">
+                  {dragHandle}
+                  <span className="font-mono-tech flex h-5 w-6 shrink-0 items-center justify-center rounded-xs bg-[#141414] text-[10px] font-bold text-white">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <input
+                    className={`${inputBaseCls} min-w-0 flex-1`}
+                    placeholder="步驟短標題"
+                    value={step.title}
+                    onChange={(e) => {
+                      const next = [...steps];
+                      next[idx] = { ...step, title: e.target.value };
+                      setField('steps', next);
+                    }}
+                  />
+                  <input
+                    className={`${inputBaseCls} w-24 shrink-0`}
+                    placeholder="時間如 7m"
+                    value={step.time}
+                    onChange={(e) => {
+                      const next = [...steps];
+                      next[idx] = { ...step, time: e.target.value };
+                      setField('steps', next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setField(
+                        'steps',
+                        steps.filter((_, i) => i !== idx),
+                      )
+                    }
+                    className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  className={inputCls}
+                  placeholder="精簡執行步驟"
+                  value={step.body}
+                  onChange={(e) => {
+                    const next = [...steps];
+                    next[idx] = { ...step, body: e.target.value };
+                    setField('steps', next);
+                  }}
+                />
+              </div>
+            )}
+          </SortableItem>
         ))}
       </div>
 
@@ -571,6 +727,9 @@ function FocusForm({
       done: boolean;
     }>) || [];
   const notes = (data.notes as string[]) || [];
+
+  const taskSort = useSortableList('focus-tasks', tasks, (next) => setField('tasks', next));
+  const noteSort = useSortableList('focus-notes', notes, (next) => setField('notes', next));
 
   return (
     <div className="space-y-4">
@@ -644,78 +803,83 @@ function FocusForm({
         </div>
 
         {tasks.map((task, idx) => (
-          <div key={idx} className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
-            <div className="flex items-center gap-2">
-              <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#5E5952]">
+          <SortableItem key={idx} controller={taskSort} index={idx}>
+            {(dragHandle) => (
+              <div className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
+                <div className="flex items-center gap-2">
+                  {dragHandle}
+                  <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#5E5952]">
+                    <input
+                      type="checkbox"
+                      checked={task.done}
+                      onChange={(e) => {
+                        const next = [...tasks];
+                        next[idx] = { ...task, done: e.target.checked };
+                        setField('tasks', next);
+                      }}
+                      className="accent-[#141414]"
+                    />
+                    <span>完成</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#5E5952]">
+                    <input
+                      type="checkbox"
+                      checked={task.primary}
+                      onChange={(e) => {
+                        const next = [...tasks];
+                        next[idx] = { ...task, primary: e.target.checked };
+                        setField('tasks', next);
+                      }}
+                      className="accent-[#141414]"
+                    />
+                    <span>加粗</span>
+                  </label>
+                  <input
+                    className={`${inputBaseCls} ml-auto w-28 shrink-0`}
+                    placeholder="標籤"
+                    value={task.tag}
+                    onChange={(e) => {
+                      const next = [...tasks];
+                      next[idx] = { ...task, tag: e.target.value };
+                      setField('tasks', next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setField(
+                        'tasks',
+                        tasks.filter((_, i) => i !== idx),
+                      )
+                    }
+                    className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={task.done}
+                  className={inputCls}
+                  placeholder="任務標題"
+                  value={task.title}
                   onChange={(e) => {
                     const next = [...tasks];
-                    next[idx] = { ...task, done: e.target.checked };
+                    next[idx] = { ...task, title: e.target.value };
                     setField('tasks', next);
                   }}
-                  className="accent-[#141414]"
                 />
-                <span>完成</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#5E5952]">
                 <input
-                  type="checkbox"
-                  checked={task.primary}
+                  className={inputCls}
+                  placeholder="補充說明（選填）"
+                  value={task.detail}
                   onChange={(e) => {
                     const next = [...tasks];
-                    next[idx] = { ...task, primary: e.target.checked };
+                    next[idx] = { ...task, detail: e.target.value };
                     setField('tasks', next);
                   }}
-                  className="accent-[#141414]"
                 />
-                <span>加粗</span>
-              </label>
-              <input
-                className={`${inputBaseCls} ml-auto w-28 shrink-0`}
-                placeholder="標籤"
-                value={task.tag}
-                onChange={(e) => {
-                  const next = [...tasks];
-                  next[idx] = { ...task, tag: e.target.value };
-                  setField('tasks', next);
-                }}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setField(
-                    'tasks',
-                    tasks.filter((_, i) => i !== idx),
-                  )
-                }
-                className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <input
-              className={inputCls}
-              placeholder="任務標題"
-              value={task.title}
-              onChange={(e) => {
-                const next = [...tasks];
-                next[idx] = { ...task, title: e.target.value };
-                setField('tasks', next);
-              }}
-            />
-            <input
-              className={inputCls}
-              placeholder="補充說明（選填）"
-              value={task.detail}
-              onChange={(e) => {
-                const next = [...tasks];
-                next[idx] = { ...task, detail: e.target.value };
-                setField('tasks', next);
-              }}
-            />
-          </div>
+              </div>
+            )}
+          </SortableItem>
         ))}
       </div>
 
@@ -732,29 +896,34 @@ function FocusForm({
           </button>
         </div>
         {notes.map((note, idx) => (
-          <div key={idx} className="flex items-center gap-2">
-            <input
-              className={inputCls}
-              value={note}
-              onChange={(e) => {
-                const next = [...notes];
-                next[idx] = e.target.value;
-                setField('notes', next);
-              }}
-            />
-            <button
-              type="button"
-              onClick={() =>
-                setField(
-                  'notes',
-                  notes.filter((_, i) => i !== idx),
-                )
-              }
-              className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <SortableItem key={idx} controller={noteSort} index={idx}>
+            {(dragHandle) => (
+              <div className="flex items-center gap-1.5">
+                {dragHandle}
+                <input
+                  className={inputCls}
+                  value={note}
+                  onChange={(e) => {
+                    const next = [...notes];
+                    next[idx] = e.target.value;
+                    setField('notes', next);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setField(
+                      'notes',
+                      notes.filter((_, i) => i !== idx),
+                    )
+                  }
+                  className="cursor-pointer rounded p-1.5 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </SortableItem>
         ))}
       </div>
     </div>
@@ -762,6 +931,115 @@ function FocusForm({
 }
 
 // ── 03 熱感紙採買便條表單 ────────────────────────────────────────────────────
+interface ReceiptSectionData {
+  category: string;
+  items: Array<{ name: string; memo: string; qty: string }>;
+}
+
+function ReceiptSectionBlock({
+  section,
+  sectionIndex,
+  dragHandle,
+  onChangeSection,
+  onRemoveSection,
+}: {
+  section: ReceiptSectionData;
+  sectionIndex: number;
+  dragHandle: ReactNode;
+  onChangeSection: (next: ReceiptSectionData) => void;
+  onRemoveSection: () => void;
+}) {
+  const itemSort = useSortableList(`receipt-items-${sectionIndex}`, section.items, (nextItems) =>
+    onChangeSection({ ...section, items: nextItems }),
+  );
+
+  return (
+    <div className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
+      <div className="flex items-center gap-1.5">
+        {dragHandle}
+        <input
+          className={`${inputBaseCls} min-w-0 flex-1 font-semibold`}
+          value={section.category}
+          onChange={(e) => onChangeSection({ ...section, category: e.target.value })}
+        />
+        <button
+          type="button"
+          onClick={() =>
+            onChangeSection({
+              ...section,
+              items: [...section.items, { name: '', memo: '', qty: '1' }],
+            })
+          }
+          className="shrink-0 cursor-pointer rounded border border-[#DFD9CE] bg-white px-2 py-1 text-[11px] hover:border-[#141414]"
+        >
+          + 品項
+        </button>
+        <button
+          type="button"
+          onClick={onRemoveSection}
+          className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="space-y-1.5">
+        {section.items.map((item, iIdx) => (
+          <SortableItem key={iIdx} controller={itemSort} index={iIdx}>
+            {(itemDragHandle) => (
+              <div className="flex items-center gap-1.5">
+                {itemDragHandle}
+                <input
+                  className={`${inputBaseCls} min-w-0 flex-1`}
+                  placeholder="品項名稱"
+                  value={item.name}
+                  onChange={(e) => {
+                    const items = [...section.items];
+                    items[iIdx] = { ...item, name: e.target.value };
+                    onChangeSection({ ...section, items });
+                  }}
+                />
+                <input
+                  className={`${inputBaseCls} w-28 shrink-0`}
+                  placeholder="備註"
+                  value={item.memo}
+                  onChange={(e) => {
+                    const items = [...section.items];
+                    items[iIdx] = { ...item, memo: e.target.value };
+                    onChangeSection({ ...section, items });
+                  }}
+                />
+                <input
+                  className={`${inputBaseCls} w-20 shrink-0`}
+                  placeholder="數量"
+                  value={item.qty}
+                  onChange={(e) => {
+                    const items = [...section.items];
+                    items[iIdx] = { ...item, qty: e.target.value };
+                    onChangeSection({ ...section, items });
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSection({
+                      ...section,
+                      items: section.items.filter((_, i) => i !== iIdx),
+                    })
+                  }
+                  className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </SortableItem>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ReceiptForm({
   data,
   setField,
@@ -769,11 +1047,10 @@ function ReceiptForm({
   data: Record<string, unknown>;
   setField: (k: string, v: unknown) => void;
 }) {
-  const sections =
-    (data.sections as Array<{
-      category: string;
-      items: Array<{ name: string; memo: string; qty: string }>;
-    }>) || [];
+  const sections = (data.sections as ReceiptSectionData[]) || [];
+  const sectionSort = useSortableList('receipt-sections', sections, (next) =>
+    setField('sections', next),
+  );
 
   return (
     <div className="space-y-4">
@@ -831,97 +1108,26 @@ function ReceiptForm({
         </div>
 
         {sections.map((sec, sIdx) => (
-          <div key={sIdx} className="space-y-2 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
-            <div className="flex items-center gap-2">
-              <input
-                className={`${inputBaseCls} min-w-0 flex-1 font-semibold`}
-                value={sec.category}
-                onChange={(e) => {
+          <SortableItem key={sIdx} controller={sectionSort} index={sIdx}>
+            {(dragHandle) => (
+              <ReceiptSectionBlock
+                section={sec}
+                sectionIndex={sIdx}
+                dragHandle={dragHandle}
+                onChangeSection={(nextSection) => {
                   const next = [...sections];
-                  next[sIdx] = { ...sec, category: e.target.value };
+                  next[sIdx] = nextSection;
                   setField('sections', next);
                 }}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const next = [...sections];
-                  next[sIdx] = {
-                    ...sec,
-                    items: [...sec.items, { name: '', memo: '', qty: '1' }],
-                  };
-                  setField('sections', next);
-                }}
-                className="shrink-0 cursor-pointer rounded border border-[#DFD9CE] bg-white px-2 py-1 text-[11px] hover:border-[#141414]"
-              >
-                + 品項
-              </button>
-              <button
-                type="button"
-                onClick={() =>
+                onRemoveSection={() =>
                   setField(
                     'sections',
                     sections.filter((_, i) => i !== sIdx),
                   )
                 }
-                className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {sec.items.map((item, iIdx) => (
-              <div key={iIdx} className="flex items-center gap-1.5">
-                <input
-                  className={`${inputBaseCls} min-w-0 flex-1`}
-                  placeholder="品項名稱"
-                  value={item.name}
-                  onChange={(e) => {
-                    const next = [...sections];
-                    const items = [...sec.items];
-                    items[iIdx] = { ...item, name: e.target.value };
-                    next[sIdx] = { ...sec, items };
-                    setField('sections', next);
-                  }}
-                />
-                <input
-                  className={`${inputBaseCls} w-28 shrink-0`}
-                  placeholder="備註"
-                  value={item.memo}
-                  onChange={(e) => {
-                    const next = [...sections];
-                    const items = [...sec.items];
-                    items[iIdx] = { ...item, memo: e.target.value };
-                    next[sIdx] = { ...sec, items };
-                    setField('sections', next);
-                  }}
-                />
-                <input
-                  className={`${inputBaseCls} w-20 shrink-0`}
-                  placeholder="數量"
-                  value={item.qty}
-                  onChange={(e) => {
-                    const next = [...sections];
-                    const items = [...sec.items];
-                    items[iIdx] = { ...item, qty: e.target.value };
-                    next[sIdx] = { ...sec, items };
-                    setField('sections', next);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = [...sections];
-                    next[sIdx] = { ...sec, items: sec.items.filter((_, i) => i !== iIdx) };
-                    setField('sections', next);
-                  }}
-                  className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-          </div>
+              />
+            )}
+          </SortableItem>
         ))}
       </div>
 

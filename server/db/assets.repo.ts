@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { extname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import type { AssetRecord } from '../../shared/types.js';
@@ -109,6 +109,43 @@ export class AssetsRepo {
     const row = this.getRowById(id);
     if (!row || !existsSync(row.storage_path)) return null;
     return { path: row.storage_path, mimeType: row.mime_type, filename: row.filename };
+  }
+
+  getReferencingCards(id: string): Array<{ id: string; title: string }> {
+    return this.db
+      .prepare('SELECT id, title FROM cards WHERE asset_id = ? ORDER BY updated_at DESC')
+      .all(id) as Array<{ id: string; title: string }>;
+  }
+
+  delete(id: string): { deleted: boolean; clearedCardIds: string[] } {
+    const row = this.getRowById(id);
+    if (!row) {
+      return { deleted: false, clearedCardIds: [] };
+    }
+
+    const referencing = this.getReferencingCards(id);
+    const clearedCardIds = referencing.map((c) => c.id);
+
+    if (clearedCardIds.length > 0) {
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE cards SET asset_id = NULL, updated_at = ? WHERE asset_id = ?')
+        .run(now, id);
+    }
+
+    this.db.prepare('DELETE FROM assets WHERE id = ?').run(id);
+
+    // 僅刪除位於本機 assetsDir 內的資產實體檔，避免誤刪外部路徑
+    const resolvedAssetsDir = resolve(this.assetsDir);
+    const resolvedFile = resolve(row.storage_path);
+    if (
+      resolvedFile.startsWith(resolvedAssetsDir + sep) &&
+      existsSync(resolvedFile)
+    ) {
+      rmSync(resolvedFile, { force: true });
+    }
+
+    return { deleted: true, clearedCardIds };
   }
 
   private getRowById(id: string): AssetRow | null {

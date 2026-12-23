@@ -127,6 +127,12 @@ export async function uploadAsset(file: File): Promise<AssetRecord> {
   return (payload as { asset: AssetRecord }).asset;
 }
 
+export async function deleteAsset(
+  id: string,
+): Promise<{ ok: boolean; id: string; clearedCardIds: string[] }> {
+  return apiJson(`/api/assets/${id}`, { method: 'DELETE' });
+}
+
 export async function renderPreview(
   input: {
     templateId: TemplateId;

@@ -5,3 +5,10 @@ out/
 .kobo-backup/
 .DS_Store
 *.log
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.env
+.env.*

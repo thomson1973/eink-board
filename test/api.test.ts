@@ -190,4 +190,51 @@ describe('Hono REST API Integration', () => {
     assert.equal(conv.cards[0].inDeck, true);
     assert.equal(conv.cards[0].sourceNoteId, s1.notes[0].id);
   });
+
+  it('uploads and deletes an image asset while clearing referencing card assetId', async () => {
+    const pngBuf = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 180, g: 180, b: 180 } },
+    })
+      .png()
+      .toBuffer();
+
+    const form = new FormData();
+    form.append('file', new File([new Uint8Array(pngBuf)], 'api-delete-test.png', { type: 'image/png' }));
+
+    const uploadRes = await app.request('/api/assets', { method: 'POST', body: form });
+    assert.equal(uploadRes.status, 201);
+    const { asset } = (await uploadRes.json()) as { asset: { id: string } };
+
+    const cardRes = await app.request('/api/cards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'library',
+        templateId: 'gallery-poster',
+        title: '圖片刪除整合測試卡',
+        assetId: asset.id,
+      }),
+    });
+    assert.equal(cardRes.status, 201);
+    const { card } = (await cardRes.json()) as { card: { id: string; assetId: string | null } };
+    assert.equal(card.assetId, asset.id);
+
+    const delRes = await app.request(`/api/assets/${asset.id}`, { method: 'DELETE' });
+    assert.equal(delRes.status, 200);
+    const delJson = (await delRes.json()) as { ok: boolean; id: string; clearedCardIds: string[] };
+    assert.equal(delJson.ok, true);
+    assert.equal(delJson.id, asset.id);
+    assert.deepEqual(delJson.clearedCardIds, [card.id]);
+
+    const getAssetAfter = await app.request(`/api/assets/${asset.id}`);
+    assert.equal(getAssetAfter.status, 404);
+
+    const getCardAfter = await app.request(`/api/cards/${card.id}`);
+    assert.equal(getCardAfter.status, 200);
+    const { card: updatedCard } = (await getCardAfter.json()) as { card: { assetId: string | null } };
+    assert.equal(updatedCard.assetId, null);
+
+    const delAgain = await app.request(`/api/assets/${asset.id}`, { method: 'DELETE' });
+    assert.equal(delAgain.status, 404);
+  });
 });
