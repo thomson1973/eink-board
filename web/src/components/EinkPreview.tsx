@@ -133,6 +133,13 @@ export function EinkPreview({
             </span>
           </div>
         </div>
+
+        <p
+          className="font-editorial mt-3.5 text-center text-[11px] italic tracking-wide text-[#8A847A]"
+          title="喚醒時是閱讀器，休眠時是安靜的態度。"
+        >
+          A reader when on. A quiet statement when off.
+        </p>
       </div>
 
       {/* 底部印刷操作區 */}

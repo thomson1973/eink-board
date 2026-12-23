@@ -1,7 +1,27 @@
 {
   "name": "eink-board",
   "version": "0.1.0",
-  "description": "Zero-dependency local letterpress studio for Kobo e-ink screensaver boards",
+  "description": "On for reading. Off for living. — Local letterpress studio for Kobo e-ink screensaver boards",
+  "license": "MIT",
+  "author": "Thomson Lee",
+  "homepage": "https://github.com/thomson1973/eink-board#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thomson1973/eink-board.git"
+  },
+  "bugs": {
+    "url": "https://github.com/thomson1973/eink-board/issues"
+  },
+  "keywords": [
+    "kobo",
+    "e-ink",
+    "eink",
+    "ereader",
+    "screensaver",
+    "letterpress",
+    "typst",
+    "reading-notes"
+  ],
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -24,7 +44,8 @@
     "build": "npm run build:server && npm run build:web",
     "start": "node bin/eink-board.mjs",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

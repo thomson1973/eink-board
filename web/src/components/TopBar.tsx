@@ -55,7 +55,12 @@ export function TopBar({
             <h1 className="font-mono-tech text-sm font-semibold tracking-wider text-[#141414]">
               EINK-BOARD
             </h1>
-            <span className="hidden text-xs text-[#6B665E] lg:inline">電子紙桌卡印刷台</span>
+            <span
+              className="hidden text-xs text-[#6B665E] lg:inline"
+              title="喚醒時是閱讀器，休眠時是安靜的態度。"
+            >
+              開著是閱讀，關著是生活
+            </span>
           </div>
         </div>
 
