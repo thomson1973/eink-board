@@ -5,6 +5,7 @@ out/
 .kobo-backup/
 .DS_Store
 *.log
+*.tgz
 *.db
 *.db-shm
 *.db-wal

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import {
+  buildWindowsEjectScript,
+  extractWindowsDriveLetter,
   KoboSyncService,
   parseKoboVersion,
   readKoboBookmarks,
@@ -273,5 +275,77 @@ describe('Kobo USB Sync Service (Simulated Volume)', () => {
     assert.equal(byId.get('bm-dogear')?.type, 'dogear');
     assert.equal(byId.get('bm-dogear')?.quoteText, '這是折角頁首的摘錄文字。…');
     assert.equal(byId.has('bm-hidden'), false);
+  });
+
+  it('extracts Windows drive letters safely and builds PowerShell Shell.Application eject script', () => {
+    assert.equal(extractWindowsDriveLetter('E:\\'), 'E:');
+    assert.equal(extractWindowsDriveLetter('f:'), 'F:');
+    assert.equal(extractWindowsDriveLetter('g:/subdir'), 'G:');
+    assert.equal(extractWindowsDriveLetter('/Volumes/KOBOeReader'), null);
+
+    const script = buildWindowsEjectScript('E:');
+    assert.ok(script.includes("$drive = 'E:'"));
+    assert.ok(script.includes('Shell.Application'));
+    assert.ok(script.includes("InvokeVerb('Eject')"));
+    assert.throws(() => buildWindowsEjectScript('E:\\; calc'), /無效的 Windows 磁碟機代號/);
+  });
+
+  it('supports Windows drive mount candidates and PowerShell eject with retry and Windows error hints', async () => {
+    const winSync = new KoboSyncService({
+      backupRoot,
+      platform: 'win32',
+      listMountCandidates: () => [
+        { volumeName: 'E:', mountPoint: join(volumesRoot, 'KOBOeReader') },
+      ],
+    });
+
+    const detected = winSync.detectDevices();
+    assert.equal(detected.length, 1);
+    assert.equal(detected[0].volumeName, 'E:');
+
+    const fakeWinDevice = { ...detected[0], volumeName: 'E:', mountPoint: 'E:\\' };
+    let attempts = 0;
+    let mounted = true;
+    const seenCmds: Array<{ file: string; args: string[] }> = [];
+
+    const ejectRes = await winSync.eject(fakeWinDevice, {
+      settleMs: 0,
+      maxAttempts: 3,
+      retryDelaysMs: [5, 5],
+      checkMounted: () => mounted,
+      execCommand: async (file, args) => {
+        seenCmds.push({ file, args });
+        attempts += 1;
+        if (attempts < 2) {
+          throw Object.assign(new Error('Command failed'), {
+            stderr: 'Drive E: is still mounted',
+          });
+        }
+        mounted = false;
+        return { stdout: 'Ejected E:\r\n', stderr: '' };
+      },
+    });
+
+    assert.equal(ejectRes.unmounted, true);
+    assert.equal(ejectRes.attempts, 2);
+    assert.equal(seenCmds[0].file, 'powershell.exe');
+    assert.ok(seenCmds[0].args.includes('-STA'));
+    assert.ok(seenCmds[0].args.some((a) => a.includes("InvokeVerb('Eject')")));
+
+    await assert.rejects(
+      () =>
+        winSync.eject(fakeWinDevice, {
+          settleMs: 0,
+          maxAttempts: 2,
+          retryDelaysMs: [5],
+          checkMounted: () => true,
+          execCommand: async () => {
+            throw Object.assign(new Error('Command failed'), {
+              stderr: 'Drive E: is still mounted',
+            });
+          },
+        }),
+      /安全地移除硬體並退出媒體/,
+    );
   });
 });

@@ -289,7 +289,7 @@ export function createDeviceRoute(ctx: AppContext): Hono {
       ctx.deviceWatcher.setSuspended(false);
       ctx.deviceWatcher.pollNow(true);
       return c.json(
-        { error: err instanceof Error ? err.message : '安全退片失敗，請由 Finder 手動退出。' },
+        { error: err instanceof Error ? err.message : '安全退片失敗，請由系統手動退出裝置。' },
         409,
       );
     }

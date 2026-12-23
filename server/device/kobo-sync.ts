@@ -441,7 +441,7 @@ export interface EjectResult {
 }
 
 export interface EjectOptions {
-  /** 寫入磁碟後先稍候片刻再退片，避開 macOS Spotlight / Finder 短暫佔用 */
+  /** 寫入磁碟後先稍候片刻再退片，避開系統索引／檔案管理員短暫佔用 */
   settleMs?: number;
   maxAttempts?: number;
   retryDelaysMs?: number[];
@@ -450,13 +450,116 @@ export interface EjectOptions {
   checkMounted?: (mountPoint: string) => boolean;
 }
 
+export interface MountCandidate {
+  volumeName: string;
+  mountPoint: string;
+}
+
 async function defaultExecCommand(
   file: string,
   args: string[],
   timeoutMs: number,
 ): Promise<{ stdout: string; stderr: string }> {
-  const res = await execFileAsync(file, args, { encoding: 'utf8', timeout: timeoutMs });
+  const res = await execFileAsync(file, args, {
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    windowsHide: true,
+  });
   return { stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+}
+
+export function extractWindowsDriveLetter(mountPoint: string): string | null {
+  const match = mountPoint.trim().match(/^([A-Za-z]):(?:[\\/].*)?$/);
+  return match ? `${match[1].toUpperCase()}:` : null;
+}
+
+export function buildWindowsEjectScript(driveLetter: string): string {
+  if (!/^[A-Z]:$/.test(driveLetter)) {
+    throw new Error(`無效的 Windows 磁碟機代號：${driveLetter}`);
+  }
+  return [
+    `$drive = '${driveLetter}'`,
+    `$shell = New-Object -ComObject Shell.Application`,
+    `$item = $shell.Namespace(17).ParseName($drive + '\\')`,
+    `if (-not $item) { $item = $shell.Namespace(17).ParseName($drive) }`,
+    `if (-not $item) { Write-Output "Already unmounted $drive"; exit 0 }`,
+    `$item.InvokeVerb('Eject')`,
+    `for ($i = 0; $i -lt 30; $i++) {`,
+    `  Start-Sleep -Milliseconds 150`,
+    `  if (-not (Test-Path ($drive + '\\'))) { Write-Output "Ejected $drive"; exit 0 }`,
+    `}`,
+    `Write-Error "Drive $drive is still mounted"`,
+    `exit 1`,
+  ].join('; ');
+}
+
+function listSubdirMounts(rootDir: string, maxDepth = 1): MountCandidate[] {
+  if (!existsSync(rootDir)) return [];
+  let entries: string[];
+  try {
+    entries = readdirSync(rootDir);
+  } catch {
+    return [];
+  }
+
+  const results: MountCandidate[] = [];
+  for (const entry of entries) {
+    const mountPoint = join(rootDir, entry);
+    results.push({ volumeName: entry, mountPoint });
+
+    if (maxDepth > 1) {
+      let subEntries: string[] = [];
+      try {
+        subEntries = readdirSync(mountPoint);
+      } catch {
+        continue;
+      }
+      for (const sub of subEntries) {
+        if (sub.startsWith('.')) continue;
+        results.push({
+          volumeName: sub,
+          mountPoint: join(mountPoint, sub),
+        });
+      }
+    }
+  }
+  return results;
+}
+
+export function listDefaultMountCandidates(platform: NodeJS.Platform = process.platform): MountCandidate[] {
+  if (platform === 'darwin') {
+    return listSubdirMounts('/Volumes', 1);
+  }
+
+  if (platform === 'win32') {
+    const candidates: MountCandidate[] = [];
+    // 掃描 D:\ 至 Z:\（略過軟碟 A:/B: 與系統磁碟 C:）
+    for (let code = 68; code <= 90; code++) {
+      const letter = String.fromCharCode(code);
+      const volumeName = `${letter}:`;
+      const mountPoint = `${letter}:\\`;
+      if (existsSync(mountPoint)) {
+        candidates.push({ volumeName, mountPoint });
+      }
+    }
+    return candidates;
+  }
+
+  // Linux / 其他 POSIX：常見自動掛載根目錄（含 /media/<user>/<vol>、/run/media/<user>/<vol>）
+  const seen = new Set<string>();
+  const candidates: MountCandidate[] = [];
+  for (const [root, depth] of [
+    ['/run/media', 2],
+    ['/media', 2],
+    ['/mnt', 1],
+  ] as const) {
+    for (const item of listSubdirMounts(root, depth)) {
+      if (seen.has(item.mountPoint)) continue;
+      seen.add(item.mountPoint);
+      candidates.push(item);
+    }
+  }
+  return candidates;
 }
 
 function parseLsofCommandNames(stdout: string): string[] {
@@ -471,15 +574,21 @@ function parseLsofCommandNames(stdout: string): string[] {
 export interface KoboSyncOptions {
   volumesRoot?: string;
   backupRoot: string;
+  platform?: NodeJS.Platform;
+  listMountCandidates?: () => MountCandidate[];
 }
 
 export class KoboSyncService {
-  private readonly volumesRoot: string;
+  private readonly volumesRoot?: string;
   private readonly backupRoot: string;
+  private readonly platform: NodeJS.Platform;
+  private readonly listMountCandidates?: () => MountCandidate[];
 
   constructor(opts: KoboSyncOptions) {
-    this.volumesRoot = opts.volumesRoot ?? '/Volumes';
+    this.volumesRoot = opts.volumesRoot;
     this.backupRoot = opts.backupRoot;
+    this.platform = opts.platform ?? process.platform;
+    this.listMountCandidates = opts.listMountCandidates;
     mkdirSync(this.backupRoot, { recursive: true });
   }
 
@@ -510,18 +619,14 @@ export class KoboSyncService {
   }
 
   detectDevices(): ConnectedKoboDevice[] {
-    if (!existsSync(this.volumesRoot)) return [];
-
-    let entries: string[];
-    try {
-      entries = readdirSync(this.volumesRoot);
-    } catch {
-      return [];
-    }
+    const candidates: MountCandidate[] = this.listMountCandidates
+      ? this.listMountCandidates()
+      : this.volumesRoot
+        ? listSubdirMounts(this.volumesRoot, 1)
+        : listDefaultMountCandidates(this.platform);
 
     const devices: ConnectedKoboDevice[] = [];
-    for (const entry of entries) {
-      const mountPoint = join(this.volumesRoot, entry);
+    for (const { volumeName, mountPoint } of candidates) {
       const koboDir = join(mountPoint, '.kobo');
       const versionFile = join(koboDir, 'version');
 
@@ -543,7 +648,7 @@ export class KoboSyncService {
         const backupPaths = this.getBackupPaths(parsed.deviceKey);
 
         devices.push({
-          volumeName: entry,
+          volumeName,
           mountPoint,
           ...parsed,
           powerOptions,
@@ -727,8 +832,9 @@ export class KoboSyncService {
   }
 
   async eject(device: ConnectedKoboDevice, opts: EjectOptions = {}): Promise<EjectResult> {
-    if (process.platform !== 'darwin' && !opts.execCommand) {
-      throw new Error(`目前僅自動支援 macOS 安全退片，請於系統手動安全移除 ${device.mountPoint}`);
+    const platform = this.platform;
+    if (platform !== 'darwin' && platform !== 'win32' && platform !== 'linux' && !opts.execCommand) {
+      throw new Error(`目前尚未自動支援此作業系統的安全退片，請於系統手動安全移除 ${device.mountPoint}`);
     }
 
     const t0 = performance.now();
@@ -756,20 +862,45 @@ export class KoboSyncService {
       }
 
       try {
-        const res = await run('diskutil', ['eject', device.mountPoint], 15_000);
-        output = res.stdout.trim();
+        if (platform === 'win32') {
+          const driveLetter = extractWindowsDriveLetter(device.mountPoint);
+          if (!driveLetter) {
+            throw new Error(`無法解析 Windows 磁碟機代號：${device.mountPoint}`);
+          }
+          const script = buildWindowsEjectScript(driveLetter);
+          const res = await run(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-STA', '-Command', script],
+            15_000,
+          );
+          output = res.stdout.trim();
+        } else if (platform === 'linux') {
+          const res = await run('umount', [device.mountPoint], 15_000);
+          output = res.stdout.trim();
+        } else {
+          const res = await run('diskutil', ['eject', device.mountPoint], 15_000);
+          output = res.stdout.trim();
+        }
 
         const deadline = Date.now() + 4000;
         while (isMounted(device.mountPoint) && Date.now() < deadline) {
           await sleep(100);
         }
 
-        return {
-          elapsedMs: Math.round((performance.now() - t0) * 10) / 10,
-          output,
-          unmounted: !isMounted(device.mountPoint),
-          attempts: attempt,
-        };
+        if (!isMounted(device.mountPoint)) {
+          return {
+            elapsedMs: Math.round((performance.now() - t0) * 10) / 10,
+            output,
+            unmounted: true,
+            attempts: attempt,
+          };
+        }
+
+        lastErrorText = `磁碟 ${device.mountPoint} 尚未卸載`;
+        if (attempt < maxAttempts) {
+          const delay = retryDelaysMs[attempt - 1] ?? retryDelaysMs[retryDelaysMs.length - 1] ?? 1000;
+          await sleep(delay);
+        }
       } catch (err: unknown) {
         const e = err as { stderr?: string; stdout?: string; message?: string };
         lastErrorText = (e.stderr || e.stdout || e.message || '').trim();
@@ -790,7 +921,19 @@ export class KoboSyncService {
       }
     }
 
-    // 多次重試仍被佔用時，嘗試查詢佔用程序以提供具體指引
+    if (platform === 'win32') {
+      throw new Error(
+        `無法自動安全退片（磁碟 ${device.volumeName} 可能正被檔案總管或背景程式佔用），請關閉相關視窗後再按「安全退片」，或點選工作列「安全地移除硬體並退出媒體」。${lastErrorText ? `（${lastErrorText.split(/\r?\n/)[0]}）` : ''}`,
+      );
+    }
+
+    if (platform === 'linux') {
+      throw new Error(
+        `無法自動安全退片（${device.mountPoint} 可能正被佔用），請於檔案管理員手動卸載。${lastErrorText ? `（${lastErrorText.split(/\r?\n/)[0]}）` : ''}`,
+      );
+    }
+
+    // macOS：多次重試仍被佔用時，嘗試查詢佔用程序以提供具體指引
     let holders: string[] = [];
     try {
       const lsofRes = await run('lsof', ['-F', 'c', '+f', '--', device.mountPoint], 1500);

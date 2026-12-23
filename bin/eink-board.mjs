@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -14,10 +14,10 @@ if (!existsSync(resolve(DIST_SERVER, 'index.js'))) {
 }
 
 const [{ startServer }, { resolveAppPaths }, { KoboSyncService }, { FontManager }] = await Promise.all([
-  import(resolve(DIST_SERVER, 'index.js')),
-  import(resolve(DIST_SERVER, 'config', 'paths.js')),
-  import(resolve(DIST_SERVER, 'device', 'kobo-sync.js')),
-  import(resolve(DIST_SERVER, 'render', 'fonts.js')),
+  import(pathToFileURL(resolve(DIST_SERVER, 'index.js')).href),
+  import(pathToFileURL(resolve(DIST_SERVER, 'config', 'paths.js')).href),
+  import(pathToFileURL(resolve(DIST_SERVER, 'device', 'kobo-sync.js')).href),
+  import(pathToFileURL(resolve(DIST_SERVER, 'render', 'fonts.js')).href),
 ]);
 
 function openBrowser(url) {
@@ -29,7 +29,7 @@ function openBrowser(url) {
         : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   try {
-    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
   } catch {
     // ignore if browser launch fails
@@ -56,7 +56,7 @@ eink-board — 電子紙桌卡印刷台（Kobo 零侵入同步）
   eink-board status                      檢查已連接的 Kobo 閱讀器與待機設定
   eink-board deploy <png...> [--eject]   直接部署圖片至 Kobo .kobo/screensaver/
   eink-board restore [--eject]           一鍵還原首次備份的原始待機圖
-  eink-board eject                       安全退片（macOS）
+  eink-board eject                       安全退片（macOS / Windows / Linux）
   eink-board fonts install               下載並驗證策展開源字型包至 ~/.eink-board/fonts
 `);
   process.exit(0);
@@ -119,7 +119,7 @@ if (cmd === 'serve') {
   const res = sync.deployBuffers(devices[0], items);
   console.log(`✅ 已部署 ${res.files.length} 張至 ${devices[0].model.name}（${res.elapsedMs} ms，殘留垃圾檔 ${res.remainingJunk} 個）`);
   if (flags.has('--eject')) {
-    const ej = sync.eject(devices[0]);
+    const ej = await sync.eject(devices[0]);
     console.log(`🔌 安全退片完成（${ej.elapsedMs} ms）：${ej.output}`);
   }
 } else if (cmd === 'restore') {
@@ -133,7 +133,7 @@ if (cmd === 'serve') {
   const res = sync.restoreOriginal(devices[0]);
   console.log(`✅ 已還原 ${res.restored.length} 張原始待機圖（${res.elapsedMs} ms，殘留垃圾檔 ${res.remainingJunk} 個）`);
   if (flags.has('--eject')) {
-    const ej = sync.eject(devices[0]);
+    const ej = await sync.eject(devices[0]);
     console.log(`🔌 安全退片完成（${ej.elapsedMs} ms）：${ej.output}`);
   }
 } else if (cmd === 'eject') {
@@ -144,7 +144,7 @@ if (cmd === 'serve') {
     console.error('❌ 未偵測到已連接的 Kobo 閱讀器。');
     process.exit(1);
   }
-  const ej = sync.eject(devices[0]);
+  const ej = await sync.eject(devices[0]);
   console.log(`🔌 安全退片完成（${ej.elapsedMs} ms）：${ej.output}`);
 } else if (cmd === 'fonts' && positional[0] === 'install') {
   const paths = resolveAppPaths();
