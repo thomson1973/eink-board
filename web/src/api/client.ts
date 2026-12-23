@@ -1,0 +1,309 @@
+import type {
+  AssetRecord,
+  CardKind,
+  CardRecord,
+  ConnectedKoboDevice,
+  DeployMode,
+  DeviceSpec,
+  ExcerptAlign,
+  ExcerptFrame,
+  FontPackStatus,
+  ReadingNoteBookSummary,
+  ReadingNoteRecord,
+  ReadingNoteType,
+  RenderMeta,
+  TemplateId,
+  TemplateMeta,
+} from '../../../shared/types';
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as { error?: string }).error || `請求失敗 (${res.status})`);
+  }
+  return payload as T;
+}
+
+export async function fetchTemplatesAndDevices(): Promise<{
+  templates: TemplateMeta[];
+  devices: DeviceSpec[];
+}> {
+  return apiJson('/api/templates');
+}
+
+export async function fetchCards(params?: {
+  kind?: CardKind;
+  templateId?: TemplateId;
+  search?: string;
+  inDeck?: boolean;
+}): Promise<CardRecord[]> {
+  const sp = new URLSearchParams();
+  if (params?.kind) sp.set('kind', params.kind);
+  if (params?.templateId) sp.set('templateId', params.templateId);
+  if (params?.search) sp.set('search', params.search);
+  if (params?.inDeck !== undefined) sp.set('inDeck', String(params.inDeck));
+  const qs = sp.toString();
+  const res = await apiJson<{ cards: CardRecord[] }>(`/api/cards${qs ? `?${qs}` : ''}`);
+  return res.cards;
+}
+
+export async function createCard(input: {
+  kind: CardKind;
+  templateId: TemplateId;
+  title?: string;
+  tags?: string[];
+  data?: Record<string, unknown>;
+  notesMarkdown?: string;
+  assetId?: string | null;
+  inDeck?: boolean;
+  useSample?: boolean;
+}): Promise<CardRecord> {
+  const res = await apiJson<{ card: CardRecord }>('/api/cards', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.card;
+}
+
+export async function updateCard(
+  id: string,
+  patch: Partial<{
+    kind: CardKind;
+    title: string;
+    tags: string[];
+    data: Record<string, unknown>;
+    notesMarkdown: string;
+    assetId: string | null;
+    inDeck: boolean;
+    deckOrder: number;
+  }>,
+): Promise<CardRecord> {
+  const res = await apiJson<{ card: CardRecord }>(`/api/cards/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+  return res.card;
+}
+
+export async function promoteCard(id: string): Promise<CardRecord> {
+  const res = await apiJson<{ card: CardRecord }>(`/api/cards/${id}/promote`, {
+    method: 'POST',
+  });
+  return res.card;
+}
+
+export async function reorderDeck(cardIds: string[]): Promise<CardRecord[]> {
+  const res = await apiJson<{ deck: CardRecord[] }>('/api/cards/deck/reorder', {
+    method: 'POST',
+    body: JSON.stringify({ cardIds }),
+  });
+  return res.deck;
+}
+
+export async function deleteCard(id: string): Promise<void> {
+  await apiJson(`/api/cards/${id}`, { method: 'DELETE' });
+}
+
+export async function fetchAssets(): Promise<AssetRecord[]> {
+  const res = await apiJson<{ assets: AssetRecord[] }>('/api/assets');
+  return res.assets;
+}
+
+export async function uploadAsset(file: File): Promise<AssetRecord> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch('/api/assets', { method: 'POST', body: form });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as { error?: string }).error || '圖片上傳失敗');
+  }
+  return (payload as { asset: AssetRecord }).asset;
+}
+
+export async function renderPreview(
+  input: {
+    templateId: TemplateId;
+    deviceId: string;
+    data: Record<string, unknown>;
+    assetId: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; meta: RenderMeta }> {
+  const res = await fetch('/api/render/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || `渲染失敗 (${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const meta: RenderMeta = {
+    pages: Number(res.headers.get('X-Eink-Pages') || '1'),
+    overflow: res.headers.get('X-Eink-Overflow') === 'true',
+    width: Number(res.headers.get('X-Eink-Width') || '1072'),
+    height: Number(res.headers.get('X-Eink-Height') || '1448'),
+    renderMs: Number(res.headers.get('X-Eink-Render-Ms') || '0'),
+    ditherMs: Number(res.headers.get('X-Eink-Dither-Ms') || '0'),
+    bytes: Number(res.headers.get('X-Eink-Bytes') || String(blob.size)),
+    cached: res.headers.get('X-Eink-Cached') === 'true',
+  };
+
+  return { blob, meta };
+}
+
+export interface DeviceStatusPayload {
+  connected: boolean;
+  device: ConnectedKoboDevice | null;
+  devices: ConnectedKoboDevice[];
+}
+
+export async function fetchDeviceStatus(): Promise<DeviceStatusPayload> {
+  return apiJson('/api/device/status');
+}
+
+export function subscribeDeviceEvents(onUpdate: (payload: DeviceStatusPayload) => void): () => void {
+  const es = new EventSource('/api/device/events');
+  es.addEventListener('device', (ev) => {
+    try {
+      const data = JSON.parse((ev as MessageEvent).data) as DeviceStatusPayload;
+      onUpdate(data);
+    } catch {
+      // ignore malformed event
+    }
+  });
+  return () => es.close();
+}
+
+export async function deployToKobo(input: {
+  mode: DeployMode;
+  cardId?: string;
+  templateId?: TemplateId;
+  data?: Record<string, unknown>;
+  assetId?: string | null;
+  cardIds?: string[];
+  ejectAfter: boolean;
+}): Promise<{
+  ok: boolean;
+  mode: DeployMode;
+  sync: { elapsedMs: number; files: Array<{ name: string; size: number }>; clearedJunk: number };
+  eject: { elapsedMs: number; unmounted: boolean; error?: string } | null;
+}> {
+  return apiJson('/api/device/deploy', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function restoreKobo(ejectAfter = false): Promise<{
+  ok: boolean;
+  restore: { restored: Array<{ name: string }>; elapsedMs: number };
+  eject: { unmounted: boolean; error?: string } | null;
+}> {
+  return apiJson('/api/device/restore', {
+    method: 'POST',
+    body: JSON.stringify({ ejectAfter }),
+  });
+}
+
+export async function ejectKobo(): Promise<{ ok: boolean; eject: { unmounted: boolean; elapsedMs: number } }> {
+  return apiJson('/api/device/eject', { method: 'POST' });
+}
+
+export async function fetchFontStatus(): Promise<FontPackStatus> {
+  return apiJson('/api/fonts/status');
+}
+
+export async function installFonts(): Promise<FontPackStatus> {
+  return apiJson('/api/fonts/install', {
+    method: 'POST',
+    body: JSON.stringify({ background: true }),
+  });
+}
+
+// ── 管線 A：閱讀書摘庫 API ────────────────────────────────────────────────────
+
+export interface ReadingNotesQuery {
+  bookTitle?: string;
+  type?: ReadingNoteType;
+  starred?: boolean;
+  search?: string;
+}
+
+function buildNotesQueryString(params?: ReadingNotesQuery): string {
+  const sp = new URLSearchParams();
+  if (params?.bookTitle) sp.set('bookTitle', params.bookTitle);
+  if (params?.type) sp.set('type', params.type);
+  if (params?.starred !== undefined) sp.set('starred', String(params.starred));
+  if (params?.search) sp.set('search', params.search);
+  return sp.toString();
+}
+
+export async function fetchReadingNotes(params?: ReadingNotesQuery): Promise<{
+  notes: ReadingNoteRecord[];
+  books: ReadingNoteBookSummary[];
+  total: number;
+}> {
+  const qs = buildNotesQueryString(params);
+  return apiJson(`/api/notes${qs ? `?${qs}` : ''}`);
+}
+
+export async function syncKoboReadingNotes(): Promise<{
+  ok: boolean;
+  deviceName: string;
+  sync: { created: number; updated: number; unchanged: number; total: number };
+  notes: ReadingNoteRecord[];
+  books: ReadingNoteBookSummary[];
+}> {
+  return apiJson('/api/notes/sync-kobo', { method: 'POST' });
+}
+
+export async function updateReadingNote(
+  id: string,
+  patch: Partial<{
+    bookTitle: string;
+    author: string;
+    chapterTitle: string;
+    quoteText: string;
+    annotation: string;
+    tags: string[];
+    starred: boolean;
+  }>,
+): Promise<{ note: ReadingNoteRecord; books: ReadingNoteBookSummary[] }> {
+  return apiJson(`/api/notes/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteReadingNote(id: string): Promise<{ ok: boolean; books: ReadingNoteBookSummary[] }> {
+  return apiJson(`/api/notes/${id}`, { method: 'DELETE' });
+}
+
+export async function convertNotesToCards(input: {
+  noteIds: string[];
+  inDeck?: boolean;
+  align?: ExcerptAlign;
+  frameStyle?: ExcerptFrame;
+}): Promise<{ ok: boolean; cards: CardRecord[] }> {
+  return apiJson('/api/notes/to-cards', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function getNotesExportUrl(format: 'markdown' | 'json', params?: ReadingNotesQuery): string {
+  const qs = buildNotesQueryString(params);
+  return `/api/notes/export/${format}${qs ? `?${qs}` : ''}`;
+}

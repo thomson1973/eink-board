@@ -1,0 +1,634 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import type {
+  DeviceSpec,
+  ImageCropPosition,
+  ImageDitherStyle,
+  TemplateId,
+  TemplateMeta,
+} from '../../shared/types.js';
+import { BUNDLED_ASSETS_DIR, TYPST_TEMPLATES_DIR } from '../config/paths.js';
+
+export interface ImageSlotComputation {
+  widthPx: number;
+  heightPx: number;
+  virtualPath: string;
+  mode: ImageDitherStyle;
+  position: ImageCropPosition;
+  dotScale: number;
+  normalize: boolean;
+  contrast: number;
+  whiteClip: number;
+  sharpen: boolean;
+  defaultBundledPath: string;
+}
+
+export interface TemplatePlugin {
+  meta: TemplateMeta;
+  typstFilePath: string;
+  schema: z.ZodTypeAny;
+  emptyTitle: string;
+  createEmptyData: () => Record<string, unknown>;
+  computeImageSlot?: (device: DeviceSpec, parsedData: Record<string, unknown>) => ImageSlotComputation;
+  buildTypstInput: (
+    device: DeviceSpec,
+    parsedData: Record<string, unknown>,
+    imageSlot?: ImageSlotComputation,
+  ) => Record<string, unknown>;
+}
+
+const MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const WEEKDAYS_EN = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+const WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+function getTodayParts() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  const wd = now.getDay();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    day: pad(d),
+    monthYear: `${MONTHS_EN[now.getMonth()]} ${y}`,
+    weekdayEn: WEEKDAYS_EN[wd],
+    weekdayZh: `${m}月${d}日・${WEEKDAYS_ZH[wd]}`,
+    dotDate: `${y}.${pad(m)}.${pad(d)}`,
+    isoDateTime: `${y}-${pad(m)}-${pad(d)}  ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    orderNo: `${pad(m)}${pad(d)}-01`,
+    cardCode: `${y}-${pad(m)}${pad(d)}`,
+  };
+}
+
+// ── 01 廚房高對比食譜卡 Schema ──────────────────────────────────────────────
+const recipeKitchenSchema = z.object({
+  cardNo: z.string().default(''),
+  title: z.string().default(''),
+  subtitle: z.string().default(''),
+  prepTime: z.string().default(''),
+  cookTime: z.string().default(''),
+  servings: z.string().default(''),
+  ingredients: z
+    .array(
+      z.object({
+        name: z.string(),
+        amount: z.string(),
+      }),
+    )
+    .default([]),
+  steps: z
+    .array(
+      z.object({
+        title: z.string(),
+        time: z.string().default(''),
+        body: z.string(),
+      }),
+    )
+    .default([]),
+  tip: z.string().default(''),
+  source: z.string().default(''),
+});
+
+// ── 02 書桌專注工作卡 Schema ────────────────────────────────────────────────
+const focusCardSchema = z.object({
+  day: z.string().default(''),
+  monthYear: z.string().default(''),
+  weekdayEn: z.string().default(''),
+  weekdayZh: z.string().default(''),
+  intention: z.string().default(''),
+  tasks: z
+    .array(
+      z.object({
+        title: z.string(),
+        detail: z.string().default(''),
+        tag: z.string().default(''),
+        primary: z.boolean().default(false),
+        done: z.boolean().default(false),
+      }),
+    )
+    .default([]),
+  notes: z.array(z.string()).default([]),
+  cardCode: z.string().default(''),
+});
+
+// ── 03 熱感紙採買便條 Schema ────────────────────────────────────────────────
+const marketReceiptSchema = z.object({
+  storeName: z.string().default(''),
+  storeSubtitle: z.string().default(''),
+  date: z.string().default(''),
+  orderNo: z.string().default(''),
+  sections: z
+    .array(
+      z.object({
+        category: z.string(),
+        items: z.array(
+          z.object({
+            name: z.string(),
+            memo: z.string().default(''),
+            qty: z.string().default(''),
+          }),
+        ),
+      }),
+    )
+    .default([]),
+  reminder: z.string().default(''),
+  barcodeLabel: z.string().default(''),
+  footerNote: z.string().default(''),
+});
+
+// ── 04 藝廊攝影海報 Schema ──────────────────────────────────────────────────
+const galleryPosterSchema = z.object({
+  badge: z.string().default(''),
+  date: z.string().default(''),
+  location: z.string().default(''),
+  title: z.string().default(''),
+  subtitle: z.string().default(''),
+  plateNo: z.string().default(''),
+  caption: z.string().default(''),
+  credit: z.string().default(''),
+  imageStyle: z.enum(['atkinson', 'grayscale-16']).default('atkinson'),
+  cropPosition: z.enum(['attention', 'centre', 'entropy']).default('attention'),
+  dotScale: z.union([z.literal(1), z.literal(2)]).default(1),
+  contrast: z.number().min(0.7).max(1.5).default(1.06),
+  normalize: z.boolean().default(true),
+});
+
+// ── 05 季節插畫金句海報 Schema ──────────────────────────────────────────────
+const botanicalPosterSchema = z.object({
+  termZh: z.string().default(''),
+  termEn: z.string().default(''),
+  date: z.string().default(''),
+  quote: z.string().default(''),
+  quoteEn: z.string().default(''),
+  author: z.string().default(''),
+  colophon: z.string().default(''),
+  imageStyle: z.enum(['atkinson', 'grayscale-16']).default('atkinson'),
+  cropPosition: z.enum(['attention', 'centre', 'entropy']).default('centre'),
+  whiteClipEnabled: z.boolean().default(true),
+  whiteClip: z.number().min(200).max(255).default(244),
+  contrast: z.number().min(0.7).max(1.5).default(1.12),
+});
+
+// ── 06 活版書摘筆記卡 Schema ────────────────────────────────────────────────
+const readingExcerptSchema = z.object({
+  eyebrow: z.string().default(''),
+  quote: z.string().default(''),
+  note: z.string().default(''),
+  bookTitle: z.string().default(''),
+  author: z.string().default(''),
+  chapter: z.string().default(''),
+  progress: z.string().default(''),
+  date: z.string().default(''),
+  align: z.enum(['left', 'center']).default('left'),
+  frameStyle: z.enum(['corners', 'notched', 'minimal']).default('corners'),
+  quoteFont: z.enum(['serif-bold', 'sans-medium', 'serif-regular']).default('serif-bold'),
+  fontSize: z.enum(['auto', 'large', 'medium', 'compact']).default('auto'),
+});
+
+function scaleSlotPx(device: DeviceSpec, baseRatioW: number, baseAspectHOverW: number): { widthPx: number; heightPx: number } {
+  const widthPx = Math.round(device.width * baseRatioW);
+  const heightPx = Math.round(widthPx * baseAspectHOverW);
+  return { widthPx, heightPx };
+}
+
+export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
+  'recipe-kitchen': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'recipe-kitchen.typ'),
+    schema: recipeKitchenSchema,
+    emptyTitle: '未命名食譜',
+    createEmptyData: () => ({
+      cardNo: '',
+      title: '',
+      subtitle: '',
+      prepTime: '',
+      cookTime: '',
+      servings: '',
+      ingredients: [{ name: '', amount: '' }],
+      steps: [{ title: '', time: '', body: '' }],
+      tip: '',
+      source: '',
+    }),
+    meta: {
+      id: 'recipe-kitchen',
+      name: '廚房高對比食譜卡',
+      englishName: 'Kitchen Recipe Card',
+      metaphor: '料理書索引卡',
+      description: '專為 50cm 廚房流理台設計：上方精簡雙欄食材、下方 7.5pt 單欄大字步驟與時間框標。',
+      recommendedKind: 'library',
+      readingDistance: '50cm',
+      hasImage: false,
+      sweetSpot: '建議 6–10 項食材、3–5 個精簡步驟（完整食譜故事可放下方筆記區）',
+      defaultTitle: '焦糖洋蔥奶油燉雞',
+      defaultNotesMarkdown:
+        '## 完整料理筆記（不印上電子紙，永久保存於卡片庫）\n\n- 選用帶皮去骨雞腿肉，室溫回溫 15 分鐘再下鍋更容易煎出均勻脆皮。\n- 白酒推薦不甜夏多內（Chardonnay）或白蘇維濃（Sauvignon Blanc）。\n- 搭配酸種麵包或奶油馬鈴薯泥最能沾取濃郁醬汁。',
+      defaultData: {
+        cardNo: '014',
+        title: '焦糖洋蔥奶油燉雞',
+        subtitle: 'Caramelized Onion & Thyme Braised Chicken',
+        prepTime: '15m',
+        cookTime: '35m',
+        servings: '2–3人',
+        ingredients: [
+          { name: '去骨雞腿肉', amount: '450g' },
+          { name: '不甜白酒', amount: '80ml' },
+          { name: '黃洋蔥（細絲）', amount: '2 顆' },
+          { name: '雞高湯', amount: '150ml' },
+          { name: '蒜頭（輕拍）', amount: '4 瓣' },
+          { name: '鮮奶油', amount: '60ml' },
+          { name: '新鮮百里香', amount: '3 枝' },
+          { name: '第戎芥末醬', amount: '1 小匙' },
+          { name: '無鹽奶油', amount: '25g' },
+          { name: '海鹽・黑胡椒', amount: '適量' },
+        ],
+        steps: [
+          {
+            title: '煎脆雞皮',
+            time: '7m + 2m',
+            body: '擦乾撒鹽胡椒，冷鍋皮朝下中小火煎 7 分鐘至金黃，翻面 2 分鐘取出。',
+          },
+          {
+            title: '炒焦糖洋蔥',
+            time: '15m',
+            body: '留一匙雞油，下奶油、洋蔥絲與少許鹽，小火耐心翻炒至深琥珀色。',
+          },
+          {
+            title: '嗆白酒收香',
+            time: '3m',
+            body: '下蒜頭與百里香炒香，倒白酒刮起鍋底焦香，煮至酒精揮發收半。',
+          },
+          {
+            title: '合鍋慢燉收尾',
+            time: '12m',
+            body: '加高湯與芥末，放回雞腿（皮朝上）加蓋小火燉 12 分鐘；熄火前拌入鮮奶油。',
+          },
+        ],
+        tip: '洋蔥切忌大火焦苦；若黏鍋加一匙熱水刮起鍋底精華。',
+        source: '週末餐桌筆記',
+      },
+    },
+    buildTypstInput(device, parsedData) {
+      return { ...parsedData, device };
+    },
+  },
+
+  'focus-card': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'focus-card.typ'),
+    schema: focusCardSchema,
+    emptyTitle: '今日專注卡',
+    createEmptyData: () => {
+      const today = getTodayParts();
+      return {
+        day: today.day,
+        monthYear: today.monthYear,
+        weekdayEn: today.weekdayEn,
+        weekdayZh: today.weekdayZh,
+        intention: '',
+        tasks: [{ title: '', detail: '', tag: '', primary: false, done: false }],
+        notes: [],
+        cardCode: today.cardCode,
+      };
+    },
+    meta: {
+      id: 'focus-card',
+      name: '書桌專注工作卡',
+      englishName: 'Analog Focus Card',
+      metaphor: '極簡文具日頁',
+      description: '大字襯線日曆搭配克制的 3–4 件今日焦點，讓書桌上的電子紙像一張安靜的紙卡。',
+      recommendedKind: 'memo',
+      readingDistance: '30cm',
+      hasImage: false,
+      sweetSpot: '建議 3–4 件核心任務、1–2 條簡短備忘（所有字級 >= 6pt）',
+      defaultTitle: '今日專注工作卡',
+      defaultData: {
+        day: '23',
+        monthYear: 'DEC 2026',
+        weekdayEn: 'WEDNESDAY',
+        weekdayZh: '十二月二十三日・星期三',
+        intention: '只把今天最重要的三件事做到有質感，其餘留給明天。',
+        tasks: [
+          {
+            title: '完成 eink-board MVP 印刷台初版',
+            detail: '確認即時預覽、單頁溢位警示與 USB 一鍵部署流程',
+            tag: 'DEEP WORK',
+            primary: true,
+            done: true,
+          },
+          {
+            title: '挑選兩道週末慢燉料理收入卡片庫',
+            detail: '精簡成廚房 50cm 一眼可掃讀的步驟卡',
+            tag: 'KITCHEN',
+            primary: true,
+            done: false,
+          },
+          {
+            title: '晚間 40 分鐘無手機閱讀時間',
+            detail: '把 Kobo 切回書頁，讀完第四章',
+            tag: 'RITUAL',
+            primary: false,
+            done: false,
+          },
+        ],
+        notes: [
+          '補買 V60 02 濾紙與中深焙手沖豆半磅',
+          '整理週末冬日攝影作品做成海報輪播組',
+        ],
+        cardCode: '2026-W52-03',
+      },
+    },
+    buildTypstInput(device, parsedData) {
+      return { ...parsedData, device };
+    },
+  },
+
+  'market-receipt': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'market-receipt.typ'),
+    schema: marketReceiptSchema,
+    emptyTitle: '採買便條',
+    createEmptyData: () => {
+      const today = getTodayParts();
+      return {
+        storeName: '',
+        storeSubtitle: '',
+        date: today.isoDateTime,
+        orderNo: today.orderNo,
+        sections: [{ category: '', items: [{ name: '', memo: '', qty: '' }] }],
+        reminder: '',
+        barcodeLabel: '',
+        footerNote: '',
+      };
+    },
+    meta: {
+      id: 'market-receipt',
+      name: '熱感紙採買便條',
+      englishName: 'Thermal Market Receipt',
+      metaphor: '獨立選物店收據',
+      description: '等寬字體、分區勾選框與純向量條碼，極適合隨手寫完就印上 Kobo 帶出門或貼廚房。',
+      recommendedKind: 'memo',
+      readingDistance: '30cm',
+      hasImage: false,
+      sweetSpot: '建議 2–3 個分區、共 8–11 項品項',
+      defaultTitle: '週末市場採買單',
+      defaultData: {
+        storeName: 'WEEKEND MARKET',
+        storeSubtitle: '週間採買便條・EPHEMERAL MEMO',
+        date: '2026-12-23  18:30',
+        orderNo: '1223-01',
+        sections: [
+          {
+            category: '生鮮蔬果 · PRODUCE',
+            items: [
+              { name: '黃洋蔥', memo: '挑飽滿硬實', qty: '3 顆' },
+              { name: '新鮮百里香', memo: '或迷迭香', qty: '1 盒' },
+              { name: '牛番茄', memo: '熟度中等', qty: '4 顆' },
+            ],
+          },
+          {
+            category: '肉品與乳製 · MEAT & DAIRY',
+            items: [
+              { name: '去骨雞腿肉', memo: '兩片裝', qty: '1 盒' },
+              { name: '無鹽發酵奶油', memo: 'Isigny 優先', qty: '1 條' },
+              { name: '動物性鮮奶油', memo: '200ml 小瓶', qty: '1 瓶' },
+            ],
+          },
+          {
+            category: '雜貨與日用 · PANTRY',
+            items: [
+              { name: '酸種麵包', memo: '請店家切片', qty: '半條' },
+              { name: 'V60 02 濾紙', memo: '', qty: '1 盒' },
+            ],
+          },
+        ],
+        reminder: '記得帶保冷袋與兩個環保袋；若百里香缺貨可改買乾燥義式香料。',
+        barcodeLabel: '2026  1223  0008  EINK',
+        footerNote: 'THANK YOU · COOK SLOWLY',
+      },
+    },
+    buildTypstInput(device, parsedData) {
+      return { ...parsedData, device };
+    },
+  },
+
+  'gallery-poster': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'gallery-poster.typ'),
+    schema: galleryPosterSchema,
+    emptyTitle: '未命名攝影海報',
+    createEmptyData: () => ({
+      badge: '',
+      date: getTodayParts().dotDate,
+      location: '',
+      title: '',
+      subtitle: '',
+      plateNo: '',
+      caption: '',
+      credit: '',
+      imageStyle: 'atkinson',
+      cropPosition: 'attention',
+      dotScale: 1,
+      contrast: 1.06,
+      normalize: true,
+    }),
+    meta: {
+      id: 'gallery-poster',
+      name: '藝廊展覽攝影海報',
+      englishName: 'Gallery Exhibition Poster',
+      metaphor: '美術館展卡海報',
+      description: '為攝影作品打造美術館裝裱版面，支援 1-bit Atkinson 點陣印刷與 16 階銀鹽灰階即時切換。',
+      recommendedKind: 'library',
+      readingDistance: '50cm',
+      hasImage: true,
+      sweetSpot: '1 張攝影作品 + 簡短展名與 2–3 行策展短文',
+      defaultTitle: '冬日晨光與手沖器皿',
+      defaultData: {
+        badge: 'EXHIBITION · NO. 07',
+        date: '2026.12.23',
+        location: 'KYOTO',
+        title: '冬日晨光與手沖器皿',
+        subtitle: 'Morning Light, Pour-Over Carafe & Ceramic Cup',
+        plateNo: 'VII',
+        caption:
+          '百葉窗把冬至早晨的斜陽切分成柔和的條紋，落在溫潤的木桌與手作陶杯上。靜置一分鐘，讓蒸氣與陰影在牆面上慢慢移動。',
+        credit: 'STILL LIFE ARCHIVE',
+        imageStyle: 'atkinson',
+        cropPosition: 'attention',
+        dotScale: 1,
+        contrast: 1.06,
+        normalize: true,
+      },
+    },
+    computeImageSlot(device, parsedData) {
+      // 基準：1072px 寬螢幕使用 920×840px（1:1 對齊電子紙像素）
+      const { widthPx, heightPx } = scaleSlotPx(device, 920 / 1072, 840 / 920);
+      const mode = (parsedData.imageStyle as ImageDitherStyle) || 'atkinson';
+      return {
+        widthPx,
+        heightPx,
+        virtualPath: '/__shadow/gallery-hero.png',
+        mode,
+        position: (parsedData.cropPosition as ImageCropPosition) || 'attention',
+        dotScale: Number(parsedData.dotScale) === 2 ? 2 : 1,
+        normalize: parsedData.normalize !== false,
+        contrast: typeof parsedData.contrast === 'number' ? parsedData.contrast : 1.06,
+        whiteClip: 252,
+        sharpen: true,
+        defaultBundledPath: join(BUNDLED_ASSETS_DIR, 'sample-coffee-still-life.jpg'),
+      };
+    },
+    buildTypstInput(device, parsedData, imageSlot) {
+      const mode = (parsedData.imageStyle as ImageDitherStyle) || 'atkinson';
+      const printSpec =
+        mode === 'grayscale-16' ? '16-LEVEL E-INK' : '1-BIT ATKINSON';
+      return {
+        ...parsedData,
+        device,
+        imagePath: imageSlot?.virtualPath ?? '/__shadow/gallery-hero.png',
+        imageSlot: {
+          widthPx: imageSlot?.widthPx ?? 920,
+          heightPx: imageSlot?.heightPx ?? 840,
+        },
+        printSpec,
+      };
+    },
+  },
+
+  'botanical-poster': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'botanical-poster.typ'),
+    schema: botanicalPosterSchema,
+    emptyTitle: '未命名金句海報',
+    createEmptyData: () => ({
+      termZh: '',
+      termEn: '',
+      date: getTodayParts().dotDate,
+      quote: '',
+      quoteEn: '',
+      author: '',
+      colophon: '',
+      imageStyle: 'atkinson',
+      cropPosition: 'centre',
+      whiteClipEnabled: true,
+      whiteClip: 244,
+      contrast: 1.12,
+    }),
+    meta: {
+      id: 'botanical-poster',
+      name: '季節插畫金句海報',
+      englishName: 'Botanical Quote Poster',
+      metaphor: '活版印刷歲時海報',
+      description: '專為白底水墨、植物線畫與簡約插畫打造：自動白底吸白無框融合，搭配雙細框與節氣語錄。',
+      recommendedKind: 'library',
+      readingDistance: '50cm',
+      hasImage: true,
+      sweetSpot: '1 張白底插畫／墨畫 + 2 行精練中文金句',
+      defaultTitle: '冬至・茶花圖譜',
+      defaultData: {
+        termZh: '冬至',
+        termEn: 'WINTER SOLSTICE',
+        date: '2026.12.22',
+        quote: '冬日愈短，愈要把光留在\n手邊的器物與一盞溫茶裡。',
+        quoteEn: 'When winter days grow brief, keep warmth in quiet rituals.',
+        author: '歲時記・茶花圖譜',
+        colophon: 'EINK PRESS · BOTANICAL',
+        imageStyle: 'atkinson',
+        cropPosition: 'centre',
+        whiteClipEnabled: true,
+        whiteClip: 244,
+        contrast: 1.12,
+      },
+    },
+    computeImageSlot(device, parsedData) {
+      const { widthPx, heightPx } = scaleSlotPx(device, 740 / 1072, 760 / 740);
+      const mode = (parsedData.imageStyle as ImageDitherStyle) || 'atkinson';
+      const whiteClipEnabled = parsedData.whiteClipEnabled !== false;
+      const whiteClip = whiteClipEnabled
+        ? typeof parsedData.whiteClip === 'number'
+          ? parsedData.whiteClip
+          : 244
+        : 256;
+      return {
+        widthPx,
+        heightPx,
+        virtualPath: '/__shadow/botanical-plate.png',
+        mode,
+        position: (parsedData.cropPosition as ImageCropPosition) || 'centre',
+        dotScale: 1,
+        normalize: false,
+        contrast: typeof parsedData.contrast === 'number' ? parsedData.contrast : 1.12,
+        whiteClip,
+        sharpen: true,
+        defaultBundledPath: join(BUNDLED_ASSETS_DIR, 'sample-camellia-ink.jpg'),
+      };
+    },
+    buildTypstInput(device, parsedData, imageSlot) {
+      const mode = (parsedData.imageStyle as ImageDitherStyle) || 'atkinson';
+      return {
+        ...parsedData,
+        device,
+        imagePath: imageSlot?.virtualPath ?? '/__shadow/botanical-plate.png',
+        imageSlot: {
+          widthPx: imageSlot?.widthPx ?? 740,
+          heightPx: imageSlot?.heightPx ?? 760,
+        },
+        printSpec: mode === 'grayscale-16' ? '16-LEVEL E-INK' : '1-BIT ATKINSON',
+      };
+    },
+  },
+
+  'reading-excerpt': {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'reading-excerpt.typ'),
+    schema: readingExcerptSchema,
+    emptyTitle: '未命名書摘卡',
+    createEmptyData: () => ({
+      eyebrow: 'EXCERPT',
+      quote: '',
+      note: '',
+      bookTitle: '',
+      author: '',
+      chapter: '',
+      progress: '',
+      date: getTodayParts().dotDate,
+      align: 'left',
+      frameStyle: 'corners',
+      quoteFont: 'serif-bold',
+      fontSize: 'auto',
+    }),
+    meta: {
+      id: 'reading-excerpt',
+      name: '活版書摘筆記卡',
+      englishName: 'Ex Libris Reading Excerpt',
+      metaphor: '精裝書扉頁書摘',
+      description: '純文字大留白設計：無圖片干擾，以明體節奏、可選置中／左齊與邊角活版裝飾呈現單則劃線與個人筆記。',
+      recommendedKind: 'library',
+      readingDistance: '30cm',
+      hasImage: false,
+      sweetSpot: '單卡單則精選劃線（20–140 字）＋ 選填 1–2 句個人筆記，多則可加入輪播組',
+      defaultTitle: '《陰翳禮讚》書摘',
+      defaultData: {
+        eyebrow: 'EXCERPT',
+        quote: '美並不存在於物體之中，而存在於物體與物體之間所產生的陰翳波紋與明暗之中。',
+        note: '電子紙沒有背光，反而最接近紙墨在自然光下的閱讀質地。',
+        bookTitle: '陰翳禮讚',
+        author: '谷崎潤一郎',
+        chapter: '',
+        progress: '42%',
+        date: '2026.12.23',
+        align: 'left',
+        frameStyle: 'corners',
+        fontSize: 'auto',
+      },
+    },
+    buildTypstInput(device, parsedData) {
+      return { ...parsedData, device };
+    },
+  },
+};
+
+export function listTemplateMetas(): TemplateMeta[] {
+  return Object.values(TEMPLATE_PLUGINS).map((p) => p.meta);
+}
+
+export function getTemplatePlugin(id: string): TemplatePlugin {
+  const plugin = TEMPLATE_PLUGINS[id as TemplateId];
+  if (!plugin) {
+    throw new Error(`找不到模板：${id}`);
+  }
+  return plugin;
+}

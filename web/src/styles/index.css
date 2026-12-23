@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --paper-bg: #f7f5f0;
+  --paper-surface: #ffffff;
+  --paper-subtle: #efece4;
+  --paper-border: #dfd9ce;
+  --ink-primary: #141414;
+  --ink-secondary: #5e5952;
+  --ink-muted: #8a847a;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei",
+    sans-serif;
+  background-color: var(--paper-bg);
+  color: var(--ink-primary);
+}
+
+.font-editorial {
+  font-family: "Songti TC", "Noto Serif TC", Georgia, serif;
+}
+
+.font-mono-tech {
+  font-family: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* 細緻捲軸 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d4cec2;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b5ae9f;
+}

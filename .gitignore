@@ -1,0 +1,7 @@
+node_modules/
+.pnpm-store/
+dist/
+out/
+.kobo-backup/
+.DS_Store
+*.log

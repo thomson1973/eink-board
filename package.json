@@ -1,0 +1,51 @@
+{
+  "name": "eink-board",
+  "version": "0.1.0",
+  "description": "Zero-dependency local letterpress studio for Kobo e-ink screensaver boards",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "eink-board": "./bin/eink-board.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "assets",
+    "server/templates/typst"
+  ],
+  "scripts": {
+    "dev:server": "tsx watch server/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "dev": "node scripts/dev.mjs",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:web": "vite build --config web/vite.config.ts",
+    "build": "npm run build:server && npm run build:web",
+    "start": "node bin/eink-board.mjs",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@myriaddreamin/typst-ts-node-compiler": "^0.7.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "hono": "^4.7.4",
+    "sharp": "^0.35.6",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/node": "^22.13.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.9",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
