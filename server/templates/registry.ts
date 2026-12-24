@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
+import { getDateParts } from '../../shared/date-format.js';
 import type {
   DeviceSpec,
   ImageCropPosition,
@@ -37,27 +38,8 @@ export interface TemplatePlugin {
   ) => Record<string, unknown>;
 }
 
-const MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const WEEKDAYS_EN = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-
 function getTodayParts() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const d = now.getDate();
-  const wd = now.getDay();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return {
-    day: pad(d),
-    monthYear: `${MONTHS_EN[now.getMonth()]} ${y}`,
-    weekdayEn: WEEKDAYS_EN[wd],
-    weekdayZh: `${m}月${d}日・${WEEKDAYS_ZH[wd]}`,
-    dotDate: `${y}.${pad(m)}.${pad(d)}`,
-    isoDateTime: `${y}-${pad(m)}-${pad(d)}  ${pad(now.getHours())}:${pad(now.getMinutes())}`,
-    orderNo: `${pad(m)}${pad(d)}-01`,
-    cardCode: `${y}-${pad(m)}${pad(d)}`,
-  };
+  return getDateParts();
 }
 
 // ── 01 廚房高對比食譜卡 Schema ──────────────────────────────────────────────

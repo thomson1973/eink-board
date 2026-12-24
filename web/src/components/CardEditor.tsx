@@ -12,6 +12,15 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  formatDotDate,
+  formatFocusCardDate,
+  formatReceiptDateTime,
+  parseDotDate,
+  parseFocusCardDate,
+  parseReceiptDateTime,
+  syncReceiptOrderNo,
+} from '../../../shared/date-format';
 import type {
   AssetRecord,
   CardRecord,
@@ -19,6 +28,7 @@ import type {
   ImageDitherStyle,
   TemplateMeta,
 } from '../../../shared/types';
+import { DateFieldControl, FocusDateQuickBar } from './DateTimePicker';
 import { SortableItem, useSortableList } from './SortableList';
 
 interface CardEditorProps {
@@ -83,16 +93,24 @@ export function CardEditor({
 
   const data = card.data as Record<string, unknown>;
 
-  const setField = (key: string, value: unknown) => {
-    const nextData = { ...data, [key]: value };
+  const setFields = (fieldsPatch: Record<string, unknown>) => {
+    const nextData = { ...data, ...fieldsPatch };
     const patch: Partial<CardRecord> = { data: nextData };
     // 若標題欄位變更，同步更新卡片清單標題
-    if (key === 'title' && typeof value === 'string' && value.trim()) {
-      patch.title = value.trim();
-    } else if (key === 'storeName' && typeof value === 'string' && value.trim() && card.templateId === 'market-receipt') {
-      patch.title = value.trim();
+    if (typeof fieldsPatch.title === 'string' && fieldsPatch.title.trim()) {
+      patch.title = fieldsPatch.title.trim();
+    } else if (
+      typeof fieldsPatch.storeName === 'string' &&
+      fieldsPatch.storeName.trim() &&
+      card.templateId === 'market-receipt'
+    ) {
+      patch.title = fieldsPatch.storeName.trim();
     }
     onChangeCard(patch);
+  };
+
+  const setField = (key: string, value: unknown) => {
+    setFields({ [key]: value });
   };
 
   const handleFilePicked = async (file: File | null | undefined) => {
@@ -354,8 +372,12 @@ export function CardEditor({
           {card.templateId === 'recipe-kitchen' && (
             <RecipeForm data={data} setField={setField} />
           )}
-          {card.templateId === 'focus-card' && <FocusForm data={data} setField={setField} />}
-          {card.templateId === 'market-receipt' && <ReceiptForm data={data} setField={setField} />}
+          {card.templateId === 'focus-card' && (
+            <FocusForm data={data} setField={setField} setFields={setFields} />
+          )}
+          {card.templateId === 'market-receipt' && (
+            <ReceiptForm data={data} setField={setField} setFields={setFields} />
+          )}
           {card.templateId === 'gallery-poster' && <GalleryForm data={data} setField={setField} />}
           {card.templateId === 'botanical-poster' && (
             <BotanicalForm data={data} setField={setField} />
@@ -711,9 +733,11 @@ function RecipeForm({
 function FocusForm({
   data,
   setField,
+  setFields,
 }: {
   data: Record<string, unknown>;
   setField: (k: string, v: unknown) => void;
+  setFields: (patch: Record<string, unknown>) => void;
 }) {
   const tasks =
     (data.tasks as Array<{
@@ -727,10 +751,22 @@ function FocusForm({
 
   const taskSort = useSortableList('focus-tasks', tasks, (next) => setField('tasks', next));
   const noteSort = useSortableList('focus-notes', notes, (next) => setField('notes', next));
+  const parsedFocusDate = parseFocusCardDate({
+    day: data.day,
+    monthYear: data.monthYear,
+    cardCode: data.cardCode,
+  });
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 rounded-md border border-[#DFD9CE] bg-white p-4 sm:grid-cols-3">
+        <FocusDateQuickBar
+          selectedDate={parsedFocusDate}
+          onPickDate={(date) => {
+            const formatted = formatFocusCardDate(date);
+            setFields({ ...formatted });
+          }}
+        />
         <div>
           <label className={labelCls}>日期大數字</label>
           <input
@@ -1040,14 +1076,18 @@ function ReceiptSectionBlock({
 function ReceiptForm({
   data,
   setField,
+  setFields,
 }: {
   data: Record<string, unknown>;
   setField: (k: string, v: unknown) => void;
+  setFields: (patch: Record<string, unknown>) => void;
 }) {
   const sections = (data.sections as ReceiptSectionData[]) || [];
   const sectionSort = useSortableList('receipt-sections', sections, (next) =>
     setField('sections', next),
   );
+  const dateText = String(data.date ?? '');
+  const parsedReceipt = parseReceiptDateTime(dateText);
 
   return (
     <div className="space-y-4">
@@ -1068,14 +1108,23 @@ function ReceiptForm({
             onChange={(e) => setField('storeSubtitle', e.target.value)}
           />
         </div>
-        <div>
-          <label className={labelCls}>日期時間</label>
-          <input
-            className={inputCls}
-            value={String(data.date ?? '')}
-            onChange={(e) => setField('date', e.target.value)}
-          />
-        </div>
+        <DateFieldControl
+          label="日期時間"
+          value={dateText}
+          placeholder="2026-12-24  18:30"
+          mode="datetime"
+          parsedDate={parsedReceipt.date}
+          parsedTime={parsedReceipt.time}
+          quickPresets={['now', 'today', 'tomorrow']}
+          allowClear
+          onChangeText={(next) => setField('date', next)}
+          onPick={(date, time) => {
+            const nextDate = formatReceiptDateTime(date, time);
+            const nextOrderNo = syncReceiptOrderNo(String(data.orderNo ?? ''), date);
+            setFields({ date: nextDate, orderNo: nextOrderNo });
+          }}
+          onClear={() => setField('date', '')}
+        />
         <div>
           <label className={labelCls}>單號</label>
           <input
@@ -1166,6 +1215,7 @@ function GalleryForm({
   data: Record<string, unknown>;
   setField: (k: string, v: unknown) => void;
 }) {
+  const dateText = String(data.date ?? '');
   return (
     <div className="grid gap-3 rounded-md border border-[#DFD9CE] bg-white p-4 sm:grid-cols-2">
       <div>
@@ -1177,14 +1227,18 @@ function GalleryForm({
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className={labelCls}>日期</label>
-          <input
-            className={inputCls}
-            value={String(data.date ?? '')}
-            onChange={(e) => setField('date', e.target.value)}
-          />
-        </div>
+        <DateFieldControl
+          label="日期"
+          value={dateText}
+          placeholder="2026.12.24"
+          mode="date"
+          parsedDate={parseDotDate(dateText)}
+          quickPresets={['today']}
+          allowClear
+          onChangeText={(next) => setField('date', next)}
+          onPick={(date) => setField('date', formatDotDate(date))}
+          onClear={() => setField('date', '')}
+        />
         <div>
           <label className={labelCls}>地點</label>
           <input
@@ -1247,6 +1301,7 @@ function BotanicalForm({
   data: Record<string, unknown>;
   setField: (k: string, v: unknown) => void;
 }) {
+  const dateText = String(data.date ?? '');
   return (
     <div className="grid gap-3 rounded-md border border-[#DFD9CE] bg-white p-4 sm:grid-cols-3">
       <div>
@@ -1265,14 +1320,18 @@ function BotanicalForm({
           onChange={(e) => setField('termEn', e.target.value)}
         />
       </div>
-      <div>
-        <label className={labelCls}>日期</label>
-        <input
-          className={inputCls}
-          value={String(data.date ?? '')}
-          onChange={(e) => setField('date', e.target.value)}
-        />
-      </div>
+      <DateFieldControl
+        label="日期"
+        value={dateText}
+        placeholder="2026.12.24"
+        mode="date"
+        parsedDate={parseDotDate(dateText)}
+        quickPresets={['today']}
+        allowClear
+        onChangeText={(next) => setField('date', next)}
+        onPick={(date) => setField('date', formatDotDate(date))}
+        onClear={() => setField('date', '')}
+      />
       <div className="sm:col-span-3">
         <label className={labelCls}>中文金句（支援換行）</label>
         <textarea
@@ -1488,15 +1547,18 @@ function ReadingExcerptForm({
               onChange={(e) => setField('progress', e.target.value)}
             />
           </div>
-          <div>
-            <label className={labelCls}>日期（選填）</label>
-            <input
-              className={inputCls}
-              placeholder="2026.12.23"
-              value={String(data.date ?? '')}
-              onChange={(e) => setField('date', e.target.value)}
-            />
-          </div>
+          <DateFieldControl
+            label="日期（選填）"
+            value={String(data.date ?? '')}
+            placeholder="2026.12.24"
+            mode="date"
+            parsedDate={parseDotDate(String(data.date ?? ''))}
+            quickPresets={['today']}
+            allowClear
+            onChangeText={(next) => setField('date', next)}
+            onPick={(date) => setField('date', formatDotDate(date))}
+            onClear={() => setField('date', '')}
+          />
         </div>
       </div>
     </div>
