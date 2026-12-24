@@ -1,11 +1,11 @@
 import {
   AlertTriangle,
-  Archive,
   Check,
   ChevronDown,
   ChevronRight,
   ImagePlus,
   Layers,
+  Pin,
   Plus,
   Trash2,
   Upload,
@@ -28,7 +28,6 @@ interface CardEditorProps {
   assets: AssetRecord[];
   saving: boolean;
   onChangeCard: (patch: Partial<CardRecord>) => void;
-  onPromoteToLibrary: () => void;
   onUploadImage: (file: File) => Promise<void>;
   onDeleteAsset: (asset: AssetRecord) => Promise<void>;
 }
@@ -45,7 +44,6 @@ export function CardEditor({
   assets,
   saving,
   onChangeCard,
-  onPromoteToLibrary,
   onUploadImage,
   onDeleteAsset,
 }: CardEditorProps) {
@@ -122,25 +120,24 @@ export function CardEditor({
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#6B665E]">
             <span>{template.name}</span>
             <span>·</span>
-            <span className="font-mono-tech text-[10px]">
-              {card.kind === 'memo' ? '隨手 Memo' : '卡片庫'}
-            </span>
-            <span>·</span>
             <span className="text-[#8A847A]">{saving ? '儲存中...' : '已自動儲存'}</span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {card.kind === 'memo' && (
-            <button
-              type="button"
-              onClick={onPromoteToLibrary}
-              className="flex cursor-pointer items-center gap-1.5 rounded border border-[#D4CEC2] bg-white px-2.5 py-1.5 text-xs font-medium text-[#141414] transition hover:border-[#141414]"
-            >
-              <Archive className="h-3.5 w-3.5" />
-              <span>收入卡片庫</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onChangeCard({ pinned: !card.pinned })}
+            className={`flex cursor-pointer items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition ${
+              card.pinned
+                ? 'border-[#141414] bg-[#EFECE4] text-[#141414]'
+                : 'border-[#D4CEC2] bg-white text-[#141414] hover:border-[#141414]'
+            }`}
+            title={card.pinned ? '取消常用釘選' : '釘選至左側常用區，方便隨時修改印製'}
+          >
+            <Pin className="h-3.5 w-3.5" />
+            <span>{card.pinned ? '已釘選' : '釘選常用'}</span>
+          </button>
           <button
             type="button"
             onClick={() => onChangeCard({ inDeck: !card.inDeck })}

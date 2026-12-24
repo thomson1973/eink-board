@@ -39,8 +39,27 @@ describe('SQLite Data Layer', () => {
     assert.equal(all.length, 5);
     assert.equal(cardsRepo.list({ kind: 'library' }).length, 3);
     assert.equal(cardsRepo.list({ kind: 'memo' }).length, 2);
+    assert.equal(cardsRepo.list({ pinned: true }).length, 2);
     assert.equal(cardsRepo.list({ inDeck: true }).length, 2);
     assert.equal(assetsRepo.list().length, 2);
+  });
+
+  it('supports pinning and unpinning cards', () => {
+    const card = cardsRepo.create({
+      kind: 'library',
+      templateId: 'recipe-kitchen',
+      title: '可釘選測試食譜',
+      data: { title: '可釘選測試食譜' },
+    });
+    assert.equal(card.pinned, false);
+
+    const pinned = cardsRepo.update(card.id, { pinned: true });
+    assert.ok(pinned);
+    assert.equal(pinned.pinned, true);
+
+    const unpinned = cardsRepo.update(card.id, { pinned: false });
+    assert.ok(unpinned);
+    assert.equal(unpinned.pinned, false);
   });
 
   it('supports Memo -> Library promotion and full notes preservation', () => {

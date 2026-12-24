@@ -86,6 +86,7 @@ export interface CardRecord {
   notesMarkdown: string;
   assetId: string | null;
   sourceNoteId?: string | null;
+  pinned: boolean;
   inDeck: boolean;
   deckOrder: number;
   createdAt: string;
@@ -106,6 +107,7 @@ export interface DeploymentRecord {
 export interface TemplateMeta {
   id: TemplateId;
   name: string;
+  categoryLabel: string;
   englishName: string;
   metaphor: string;
   description: string;

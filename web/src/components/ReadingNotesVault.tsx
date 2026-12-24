@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   ConnectedKoboDevice,
   ExcerptAlign,
@@ -25,6 +25,7 @@ import type {
   ReadingNoteType,
 } from '../../../shared/types';
 import { getNotesExportUrl } from '../api/client';
+import { loadUiState, saveUiStatePatch } from '../utils/uiState';
 
 interface ReadingNotesVaultProps {
   notes: ReadingNoteRecord[];
@@ -72,12 +73,42 @@ export function ReadingNotesVault({
   onDeleteNote,
   onConvertToCards,
 }: ReadingNotesVaultProps) {
-  const [selectedBook, setSelectedBook] = useState<string>('__all__');
+  const initialUi = useMemo(() => loadUiState(), []);
+  const [selectedBook, setSelectedBookState] = useState<string>(
+    initialUi.notesSelectedBook ?? '__all__',
+  );
   const [typeFilter, setTypeFilter] = useState<ReadingNoteType | 'all'>('all');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [defaultAlign, setDefaultAlign] = useState<ExcerptAlign>('left');
-  const [defaultFrame, setDefaultFrame] = useState<ExcerptFrame>('corners');
+  const [defaultAlign, setDefaultAlignState] = useState<ExcerptAlign>(
+    initialUi.notesDefaultAlign ?? 'left',
+  );
+  const [defaultFrame, setDefaultFrameState] = useState<ExcerptFrame>(
+    initialUi.notesDefaultFrame ?? 'corners',
+  );
+
+  const setSelectedBook = (book: string) => {
+    setSelectedBookState(book);
+    saveUiStatePatch({ notesSelectedBook: book });
+  };
+
+  const setDefaultAlign = (align: ExcerptAlign) => {
+    setDefaultAlignState(align);
+    saveUiStatePatch({ notesDefaultAlign: align });
+  };
+
+  const setDefaultFrame = (frame: ExcerptFrame) => {
+    setDefaultFrameState(frame);
+    saveUiStatePatch({ notesDefaultFrame: frame });
+  };
+
+  // 若先前記憶的書籍已不存在，自動回退至全部書摘
+  useEffect(() => {
+    if (selectedBook === '__all__' || selectedBook === '__starred__') return;
+    if (books.length > 0 && !books.some((b) => b.bookTitle === selectedBook)) {
+      setSelectedBook('__all__');
+    }
+  }, [books, selectedBook]);
 
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');

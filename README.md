@@ -32,7 +32,7 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 - **零外部 CLI 依賴**：內建 Typst 編譯引擎（`@myriaddreamin/typst-ts-node-compiler`）、SVG 光柵化（`@resvg/resvg-js`）與 Sharp 影像處理，不需額外安裝 `typst` 或 headless 瀏覽器。
 - **活版印刷質感與即時預覽**：支援 1-bit Atkinson 抖動點陣與 16 階灰階渲染、單頁溢位紅線警示、以及擬真 Kobo Carta 機框預覽。
 - **印刷台 × 書摘庫雙工作區**：
-  - **印刷台（Studio）**：分為「隨手印 Memo」、「卡片庫 Library」與「輪播組 Deck」，支援單卡部署或多卡隨機輪播。
+  - **印刷台（Studio）**：分為「卡片庫 Library」（依模板類別手風琴分組，並支援「常用釘選」置頂）與「輪播組 Deck」，支援單卡部署或多卡隨機輪播。
   - **書摘庫（Reading Notes Vault）**：直接讀取已連接 Kobo 的劃線與筆記，星號標記、補充註解後，一鍵批次轉製為活版書摘卡。
 - **零侵入式 Kobo USB 同步**：
   - 自動偵測機型與螢幕解析度，並健檢 Kobo `[PowerOptions]` 待機設定。

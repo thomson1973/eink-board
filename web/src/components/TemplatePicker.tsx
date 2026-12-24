@@ -1,12 +1,11 @@
 import { BookMarked, BookOpen, CalendarCheck, Frame, Receipt, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
-import type { CardKind, TemplateId, TemplateMeta } from '../../../shared/types';
+import type { TemplateId, TemplateMeta } from '../../../shared/types';
 
 interface TemplatePickerProps {
   open: boolean;
   templates: TemplateMeta[];
-  defaultKind: CardKind;
-  onSelect: (templateId: TemplateId, kind: CardKind, useSample: boolean) => void;
+  onSelect: (templateId: TemplateId, useSample: boolean) => void;
   onClose: () => void;
 }
 
@@ -22,7 +21,6 @@ const TEMPLATE_ICON: Record<TemplateId, typeof BookOpen> = {
 export function TemplatePicker({
   open,
   templates,
-  defaultKind,
   onSelect,
   onClose,
 }: TemplatePickerProps) {
@@ -59,7 +57,7 @@ export function TemplatePicker({
                 key={tpl.id}
                 type="button"
                 onClick={() => {
-                  onSelect(tpl.id, defaultKind, useSample);
+                  onSelect(tpl.id, useSample);
                   setUseSample(false);
                 }}
                 className="group flex cursor-pointer flex-col items-start rounded-md border border-[#DFD9CE] bg-white p-4 text-left transition hover:border-[#141414]"

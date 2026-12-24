@@ -42,12 +42,14 @@ export async function fetchCards(params?: {
   kind?: CardKind;
   templateId?: TemplateId;
   search?: string;
+  pinned?: boolean;
   inDeck?: boolean;
 }): Promise<CardRecord[]> {
   const sp = new URLSearchParams();
   if (params?.kind) sp.set('kind', params.kind);
   if (params?.templateId) sp.set('templateId', params.templateId);
   if (params?.search) sp.set('search', params.search);
+  if (params?.pinned !== undefined) sp.set('pinned', String(params.pinned));
   if (params?.inDeck !== undefined) sp.set('inDeck', String(params.inDeck));
   const qs = sp.toString();
   const res = await apiJson<{ cards: CardRecord[] }>(`/api/cards${qs ? `?${qs}` : ''}`);
@@ -55,13 +57,14 @@ export async function fetchCards(params?: {
 }
 
 export async function createCard(input: {
-  kind: CardKind;
+  kind?: CardKind;
   templateId: TemplateId;
   title?: string;
   tags?: string[];
   data?: Record<string, unknown>;
   notesMarkdown?: string;
   assetId?: string | null;
+  pinned?: boolean;
   inDeck?: boolean;
   useSample?: boolean;
 }): Promise<CardRecord> {
@@ -81,6 +84,7 @@ export async function updateCard(
     data: Record<string, unknown>;
     notesMarkdown: string;
     assetId: string | null;
+    pinned: boolean;
     inDeck: boolean;
     deckOrder: number;
   }>,

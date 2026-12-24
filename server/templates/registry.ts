@@ -211,6 +211,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'recipe-kitchen',
       name: '廚房高對比食譜卡',
+      categoryLabel: '食譜',
       englishName: 'Kitchen Recipe Card',
       metaphor: '料理書索引卡',
       description: '專為 50cm 廚房流理台設計：上方精簡雙欄食材、下方 7.5pt 單欄大字步驟與時間框標。',
@@ -291,6 +292,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'focus-card',
       name: '書桌專注工作卡',
+      categoryLabel: '工作',
       englishName: 'Analog Focus Card',
       metaphor: '極簡文具日頁',
       description: '大字襯線日曆搭配克制的 3–4 件今日焦點，讓書桌上的電子紙像一張安靜的紙卡。',
@@ -360,6 +362,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'market-receipt',
       name: '熱感紙採買便條',
+      categoryLabel: '採買便條',
       englishName: 'Thermal Market Receipt',
       metaphor: '獨立選物店收據',
       description: '等寬字體、分區勾選框與純向量條碼，極適合隨手寫完就印上 Kobo 帶出門或貼廚房。',
@@ -430,6 +433,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'gallery-poster',
       name: '藝廊展覽攝影海報',
+      categoryLabel: '攝影海報',
       englishName: 'Gallery Exhibition Poster',
       metaphor: '美術館展卡海報',
       description: '為攝影作品打造美術館裝裱版面，支援 1-bit Atkinson 點陣印刷與 16 階銀鹽灰階即時切換。',
@@ -511,6 +515,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'botanical-poster',
       name: '季節插畫金句海報',
+      categoryLabel: '季節金句',
       englishName: 'Botanical Quote Poster',
       metaphor: '活版印刷歲時海報',
       description: '專為白底水墨、植物線畫與簡約插畫打造：自動白底吸白無框融合，搭配雙細框與節氣語錄。',
@@ -593,6 +598,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     meta: {
       id: 'reading-excerpt',
       name: '活版書摘筆記卡',
+      categoryLabel: '活版書摘',
       englishName: 'Ex Libris Reading Excerpt',
       metaphor: '精裝書扉頁書摘',
       description: '純文字大留白設計：無圖片干擾，以明體節奏、可選置中／左齊與邊角活版裝飾呈現單則劃線與個人筆記。',

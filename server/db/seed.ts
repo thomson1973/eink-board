@@ -31,6 +31,7 @@ export async function seedInitialDataIfEmpty(
     kind: 'library' | 'memo';
     tags: string[];
     assetId: string | null;
+    pinned: boolean;
     inDeck: boolean;
   }> = [
     {
@@ -38,6 +39,7 @@ export async function seedInitialDataIfEmpty(
       kind: 'library',
       tags: ['法式家常', '燉菜', '週末料理'],
       assetId: null,
+      pinned: false,
       inDeck: false,
     },
     {
@@ -45,6 +47,7 @@ export async function seedInitialDataIfEmpty(
       kind: 'library',
       tags: ['攝影', '咖啡', '冬日'],
       assetId: coffeeAsset?.id ?? null,
+      pinned: false,
       inDeck: true,
     },
     {
@@ -52,6 +55,7 @@ export async function seedInitialDataIfEmpty(
       kind: 'library',
       tags: ['節氣', '茶花', '水墨'],
       assetId: camelliaAsset?.id ?? null,
+      pinned: false,
       inDeck: true,
     },
     {
@@ -59,6 +63,7 @@ export async function seedInitialDataIfEmpty(
       kind: 'memo',
       tags: ['今日焦點'],
       assetId: null,
+      pinned: true,
       inDeck: false,
     },
     {
@@ -66,6 +71,7 @@ export async function seedInitialDataIfEmpty(
       kind: 'memo',
       tags: ['採買'],
       assetId: null,
+      pinned: true,
       inDeck: false,
     },
   ];
@@ -80,6 +86,7 @@ export async function seedInitialDataIfEmpty(
       data: plugin.meta.defaultData,
       notesMarkdown: plugin.meta.defaultNotesMarkdown ?? '',
       assetId: item.assetId,
+      pinned: item.pinned,
       inDeck: item.inDeck,
     });
   }

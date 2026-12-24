@@ -12,6 +12,7 @@ interface CardRow {
   notes_markdown: string;
   asset_id: string | null;
   source_note_id: string | null;
+  pinned: number;
   in_deck: number;
   deck_order: number;
   created_at: string;
@@ -28,6 +29,7 @@ export interface CreateCardInput {
   notesMarkdown?: string;
   assetId?: string | null;
   sourceNoteId?: string | null;
+  pinned?: boolean;
   inDeck?: boolean;
 }
 
@@ -38,6 +40,7 @@ export interface UpdateCardInput {
   data?: Record<string, unknown>;
   notesMarkdown?: string;
   assetId?: string | null;
+  pinned?: boolean;
   inDeck?: boolean;
   deckOrder?: number;
 }
@@ -53,6 +56,7 @@ function rowToCard(row: CardRow): CardRecord {
     notesMarkdown: row.notes_markdown ?? '',
     assetId: row.asset_id ?? null,
     sourceNoteId: row.source_note_id ?? null,
+    pinned: row.pinned === 1,
     inDeck: row.in_deck === 1,
     deckOrder: row.deck_order ?? 0,
     createdAt: row.created_at,
@@ -69,7 +73,13 @@ export class CardsRepo {
     return row.cnt;
   }
 
-  list(filter?: { kind?: CardKind; templateId?: TemplateId; search?: string; inDeck?: boolean }): CardRecord[] {
+  list(filter?: {
+    kind?: CardKind;
+    templateId?: TemplateId;
+    search?: string;
+    pinned?: boolean;
+    inDeck?: boolean;
+  }): CardRecord[] {
     const clauses: string[] = [];
     const params: Array<string | number> = [];
 
@@ -80,6 +90,10 @@ export class CardsRepo {
     if (filter?.templateId) {
       clauses.push('template_id = ?');
       params.push(filter.templateId);
+    }
+    if (filter?.pinned !== undefined) {
+      clauses.push('pinned = ?');
+      params.push(filter.pinned ? 1 : 0);
     }
     if (filter?.inDeck !== undefined) {
       clauses.push('in_deck = ?');
@@ -110,14 +124,15 @@ export class CardsRepo {
   create(input: CreateCardInput): CardRecord {
     const id = randomUUID().slice(0, 12);
     const now = new Date().toISOString();
+    const pinned = input.pinned ? 1 : 0;
     const inDeck = input.inDeck ? 1 : 0;
     const deckOrder = inDeck ? this.nextDeckOrder() : 0;
 
     this.db
       .prepare(
         `INSERT INTO cards
-          (id, kind, template_id, title, tags_json, data_json, notes_markdown, asset_id, source_note_id, in_deck, deck_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, kind, template_id, title, tags_json, data_json, notes_markdown, asset_id, source_note_id, pinned, in_deck, deck_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -129,6 +144,7 @@ export class CardsRepo {
         input.notesMarkdown ?? '',
         input.assetId ?? null,
         input.sourceNoteId ?? null,
+        pinned,
         inDeck,
         deckOrder,
         now,
@@ -143,6 +159,7 @@ export class CardsRepo {
     if (!existing) return null;
 
     const now = new Date().toISOString();
+    const nextPinned = patch.pinned !== undefined ? patch.pinned : existing.pinned;
     const nextInDeck = patch.inDeck !== undefined ? patch.inDeck : existing.inDeck;
     let nextDeckOrder = patch.deckOrder !== undefined ? patch.deckOrder : existing.deckOrder;
     if (patch.inDeck === true && !existing.inDeck && patch.deckOrder === undefined) {
@@ -153,7 +170,7 @@ export class CardsRepo {
       .prepare(
         `UPDATE cards
          SET kind = ?, title = ?, tags_json = ?, data_json = ?, notes_markdown = ?,
-             asset_id = ?, in_deck = ?, deck_order = ?, updated_at = ?
+             asset_id = ?, pinned = ?, in_deck = ?, deck_order = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -163,6 +180,7 @@ export class CardsRepo {
         JSON.stringify(patch.data ?? existing.data),
         patch.notesMarkdown !== undefined ? patch.notesMarkdown : existing.notesMarkdown,
         patch.assetId !== undefined ? patch.assetId : existing.assetId,
+        nextPinned ? 1 : 0,
         nextInDeck ? 1 : 0,
         nextDeckOrder,
         now,

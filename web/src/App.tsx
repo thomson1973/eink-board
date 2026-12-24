@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssetRecord,
-  CardKind,
   CardRecord,
   ConnectedKoboDevice,
   DeviceSpec,
@@ -29,7 +28,6 @@ import {
   fetchReadingNotes,
   fetchTemplatesAndDevices,
   installFonts,
-  promoteCard,
   renderPreview,
   reorderDeck,
   restoreKobo,
@@ -40,11 +38,19 @@ import {
   uploadAsset,
 } from './api/client';
 import { CardEditor } from './components/CardEditor';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { EinkPreview } from './components/EinkPreview';
 import { ReadingNotesVault } from './components/ReadingNotesVault';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { TemplatePicker } from './components/TemplatePicker';
 import { TopBar, type WorkspaceMode } from './components/TopBar';
+import {
+  loadUiState,
+  type NavState,
+  readNavFromUrl,
+  saveUiStatePatch,
+  syncNavToUrl,
+} from './utils/uiState';
 
 interface ToastState {
   tone: 'ok' | 'warn' | 'error';
@@ -52,7 +58,23 @@ interface ToastState {
 }
 
 export function App() {
-  const [workspace, setWorkspace] = useState<WorkspaceMode>('studio');
+  const initialBoot = useMemo(() => {
+    const stored = loadUiState();
+    const url = readNavFromUrl();
+    const workspace: WorkspaceMode =
+      url.workspace ?? (url.cardId || url.tab ? 'studio' : (stored.workspace ?? 'studio'));
+    const tab: SidebarTab = url.tab ?? (url.cardId ? 'library' : (stored.tab ?? 'library'));
+    const cardId: string | null = url.cardId ?? stored.selectedCardId ?? null;
+    return {
+      workspace,
+      tab,
+      cardId,
+      selectedDeviceId: stored.selectedDeviceId ?? 'kobo-clara-2e',
+      ejectAfter: stored.ejectAfter ?? true,
+    };
+  }, []);
+
+  const [workspace, setWorkspace] = useState<WorkspaceMode>(initialBoot.workspace);
   const [templates, setTemplates] = useState<TemplateMeta[]>([]);
   const [devices, setDevices] = useState<DeviceSpec[]>([]);
   const [cards, setCards] = useState<CardRecord[]>([]);
@@ -61,14 +83,17 @@ export function App() {
   const [readingBooks, setReadingBooks] = useState<ReadingNoteBookSummary[]>([]);
   const [syncingNotes, setSyncingNotes] = useState(false);
   const [convertingNotes, setConvertingNotes] = useState(false);
-  const [tab, setTab] = useState<SidebarTab>('library');
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [tab, setTab] = useState<SidebarTab>(initialBoot.tab);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(initialBoot.cardId);
+  const [expandTemplateRequest, setExpandTemplateRequest] = useState<{
+    templateId: TemplateId;
+    seq: number;
+  } | null>(null);
   const [search, setSearch] = useState('');
-  const [templateFilter, setTemplateFilter] = useState<TemplateId | 'all'>('all');
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const [connectedDevice, setConnectedDevice] = useState<ConnectedKoboDevice | null>(null);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('kobo-clara-2e');
+  const [selectedDeviceId, setSelectedDeviceIdState] = useState<string>(initialBoot.selectedDeviceId);
   const [fontStatus, setFontStatus] = useState<FontPackStatus | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -79,13 +104,65 @@ export function App() {
 
   const [saving, setSaving] = useState(false);
   const [deploying, setDeploying] = useState(false);
-  const [ejectAfter, setEjectAfter] = useState(true);
+  const [ejectAfter, setEjectAfterState] = useState(initialBoot.ejectAfter);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [pendingDeleteCard, setPendingDeleteCard] = useState<CardRecord | null>(null);
+  const [pendingDeleteNote, setPendingDeleteNote] = useState<ReadingNoteRecord | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<{ cardId: string; card: CardRecord } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const cardsRef = useRef<CardRecord[]>([]);
+  const navRef = useRef<NavState>({
+    workspace: initialBoot.workspace,
+    tab: initialBoot.tab,
+    cardId: initialBoot.cardId,
+  });
+
+  useEffect(() => {
+    cardsRef.current = cards;
+  }, [cards]);
+
+  useEffect(() => {
+    navRef.current = { workspace, tab, cardId: selectedCardId };
+  }, [workspace, tab, selectedCardId]);
+
+  const navigate = useCallback(
+    (patch: Partial<NavState>, historyMode: 'push' | 'replace' = 'push') => {
+      const next: NavState = {
+        workspace: patch.workspace !== undefined ? patch.workspace : navRef.current.workspace,
+        tab: patch.tab !== undefined ? patch.tab : navRef.current.tab,
+        cardId: patch.cardId !== undefined ? patch.cardId : navRef.current.cardId,
+      };
+      navRef.current = next;
+      setWorkspace(next.workspace);
+      setTab(next.tab);
+      setSelectedCardId(next.cardId);
+      saveUiStatePatch({
+        workspace: next.workspace,
+        tab: next.tab,
+        selectedCardId: next.cardId,
+      });
+      syncNavToUrl(next, historyMode);
+    },
+    [],
+  );
+
+  const setSelectedDeviceId = useCallback((id: string) => {
+    setSelectedDeviceIdState(id);
+    saveUiStatePatch({ selectedDeviceId: id });
+  }, []);
+
+  const setEjectAfter = useCallback((v: boolean) => {
+    setEjectAfterState(v);
+    saveUiStatePatch({ ejectAfter: v });
+  }, []);
+
+  const requestExpandTemplate = useCallback((templateId: TemplateId) => {
+    setExpandTemplateRequest((prev) => ({ templateId, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
 
   const showToast = useCallback((tone: 'ok' | 'warn' | 'error', message: string, durationMs?: number) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -127,11 +204,18 @@ export function App() {
         setConnectedDevice(devStatus.device);
         setFontStatus(fStatus);
 
-        const firstLibrary = loadedCards.find((c) => c.kind === 'library') ?? loadedCards[0];
-        if (firstLibrary) {
-          setSelectedCardId(firstLibrary.id);
-          setTab(firstLibrary.kind);
+        if (devs.length > 0 && !devs.some((d) => d.id === initialBoot.selectedDeviceId)) {
+          setSelectedDeviceId(devs[0].id);
         }
+
+        const requestedId = navRef.current.cardId;
+        const resolvedCard =
+          (requestedId ? loadedCards.find((c) => c.id === requestedId) : undefined) ??
+          loadedCards.find((c) => c.pinned) ??
+          loadedCards[0] ??
+          null;
+
+        navigate({ cardId: resolvedCard?.id ?? null }, 'replace');
       } catch (err) {
         showToast('error', err instanceof Error ? err.message : '初始化失敗');
       }
@@ -141,7 +225,42 @@ export function App() {
       setConnectedDevice(payload.device);
     });
     return unsubscribe;
-  }, [showToast]);
+  }, [initialBoot.selectedDeviceId, navigate, setSelectedDeviceId, showToast]);
+
+  // 監聽瀏覽器上一頁 / 下一頁，同步工作區、分頁與選中卡片
+  useEffect(() => {
+    const onPopState = () => {
+      const url = readNavFromUrl();
+      const currentCards = cardsRef.current;
+      const nextWorkspace: WorkspaceMode =
+        url.workspace ?? (url.cardId || url.tab ? 'studio' : 'studio');
+      const nextTab: SidebarTab = url.tab ?? 'library';
+      const candidateCardId = url.cardId ?? navRef.current.cardId;
+      const resolvedCard =
+        (candidateCardId ? currentCards.find((c) => c.id === candidateCardId) : undefined) ??
+        currentCards.find((c) => c.pinned) ??
+        currentCards[0] ??
+        null;
+
+      const next: NavState = {
+        workspace: nextWorkspace,
+        tab: nextTab,
+        cardId: resolvedCard?.id ?? null,
+      };
+      navRef.current = next;
+      setWorkspace(next.workspace);
+      setTab(next.tab);
+      setSelectedCardId(next.cardId);
+      saveUiStatePatch({
+        workspace: next.workspace,
+        tab: next.tab,
+        selectedCardId: next.cardId,
+      });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // 下載字型包期間輪詢進度
   useEffect(() => {
@@ -268,6 +387,7 @@ export function App() {
           data: pending.card.data,
           notesMarkdown: pending.card.notesMarkdown,
           assetId: pending.card.assetId,
+          pinned: pending.card.pinned,
           inDeck: pending.card.inDeck,
         });
         setCards((prev) => prev.map((c) => (c.id === pending.cardId ? saved : c)));
@@ -279,42 +399,54 @@ export function App() {
     }, 350);
   };
 
-  const handleCreateCard = async (templateId: TemplateId, kind: CardKind, useSample = false) => {
+  const handleCreateCard = async (templateId: TemplateId, useSample = false) => {
     setPickerOpen(false);
     try {
-      const created = await createCard({ kind, templateId, useSample });
+      const created = await createCard({ kind: 'library', templateId, useSample });
       setCards((prev) => [created, ...prev]);
-      setSelectedCardId(created.id);
-      setTab(kind);
+      requestExpandTemplate(created.templateId);
+      navigate({ workspace: 'studio', tab: 'library', cardId: created.id }, 'push');
+      setSearch('');
       showToast('ok', `已建立「${created.title}」`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '建立失敗');
     }
   };
 
+  const handleTogglePin = async (card: CardRecord) => {
+    const nextPinned = !card.pinned;
+    if (pendingSaveRef.current && pendingSaveRef.current.cardId === card.id) {
+      pendingSaveRef.current = {
+        ...pendingSaveRef.current,
+        card: { ...pendingSaveRef.current.card, pinned: nextPinned },
+      };
+    }
+    setCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, pinned: nextPinned } : c)));
+    try {
+      const saved = await updateCard(card.id, { pinned: nextPinned });
+      setCards((prev) => prev.map((c) => (c.id === card.id ? saved : c)));
+      showToast('ok', nextPinned ? `已將「${saved.title}」釘選至常用` : `已取消釘選「${saved.title}」`);
+    } catch (err) {
+      setCards((prev) => prev.map((c) => (c.id === card.id ? card : c)));
+      showToast('error', err instanceof Error ? err.message : '更新釘選狀態失敗');
+    }
+  };
+
   const handleDeleteCard = async (card: CardRecord) => {
+    setDeletingItem(true);
     try {
       await deleteCard(card.id);
       const remaining = cards.filter((c) => c.id !== card.id);
       setCards(remaining);
       if (selectedCardId === card.id) {
-        setSelectedCardId(remaining[0]?.id ?? null);
+        navigate({ cardId: remaining[0]?.id ?? null }, 'replace');
       }
+      setPendingDeleteCard(null);
       showToast('ok', `已刪除「${card.title}」`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '刪除失敗');
-    }
-  };
-
-  const handlePromoteToLibrary = async () => {
-    if (!selectedCard) return;
-    try {
-      const promoted = await promoteCard(selectedCard.id);
-      setCards((prev) => prev.map((c) => (c.id === promoted.id ? promoted : c)));
-      setTab('library');
-      showToast('ok', `已將「${promoted.title}」收入卡片庫`);
-    } catch (err) {
-      showToast('error', err instanceof Error ? err.message : '操作失敗');
+    } finally {
+      setDeletingItem(false);
     }
   };
 
@@ -530,13 +662,17 @@ export function App() {
   };
 
   const handleDeleteReadingNote = async (note: ReadingNoteRecord) => {
+    setDeletingItem(true);
     try {
       const res = await deleteReadingNote(note.id);
       setReadingNotes((prev) => prev.filter((n) => n.id !== note.id));
       setReadingBooks(res.books);
+      setPendingDeleteNote(null);
       showToast('ok', '已從本機書摘庫移除');
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '移除書摘失敗');
+    } finally {
+      setDeletingItem(false);
     }
   };
 
@@ -563,9 +699,15 @@ export function App() {
       );
 
       if (opts.openInStudio && res.cards[0]) {
-        setSelectedCardId(res.cards[0].id);
-        setTab(opts.inDeck ? 'deck' : 'library');
-        setWorkspace('studio');
+        requestExpandTemplate(res.cards[0].templateId);
+        navigate(
+          {
+            workspace: 'studio',
+            tab: opts.inDeck ? 'deck' : 'library',
+            cardId: res.cards[0].id,
+          },
+          'push',
+        );
         showToast('ok', `已建立 ${res.cards.length} 張活版書摘卡，可於印刷台微調與預覽！`);
       } else {
         showToast(
@@ -584,7 +726,7 @@ export function App() {
     <div className="flex h-screen flex-col overflow-hidden bg-[#F7F5F0]">
       <TopBar
         workspace={workspace}
-        onWorkspaceChange={setWorkspace}
+        onWorkspaceChange={(mode) => navigate({ workspace: mode }, 'push')}
         notesCount={readingNotes.length}
         device={connectedDevice}
         fontStatus={fontStatus}
@@ -604,25 +746,26 @@ export function App() {
           onSyncKobo={() => void handleSyncKoboNotes()}
           onToggleStar={(note) => void handleToggleStarNote(note)}
           onUpdateAnnotation={handleUpdateNoteAnnotation}
-          onDeleteNote={(note) => void handleDeleteReadingNote(note)}
+          onDeleteNote={(note) => setPendingDeleteNote(note)}
           onConvertToCards={(opts) => void handleConvertNotesToCards(opts)}
         />
       ) : (
         <main className="flex min-h-0 flex-1 overflow-hidden">
           <Sidebar
             tab={tab}
-            onTabChange={setTab}
+            onTabChange={(nextTab) => navigate({ tab: nextTab }, 'push')}
             cards={cards}
             deckCards={deckCards}
             templates={templates}
             selectedCardId={selectedCardId}
+            expandTemplateRequest={expandTemplateRequest}
             search={search}
             onSearchChange={setSearch}
-            templateFilter={templateFilter}
-            onTemplateFilterChange={setTemplateFilter}
-            onSelectCard={(card) => setSelectedCardId(card.id)}
+            onSelectCard={(card) => navigate({ cardId: card.id }, 'push')}
             onOpenCreate={() => setPickerOpen(true)}
-            onDeleteCard={(card) => void handleDeleteCard(card)}
+            onQuickCreateTemplate={(tplId) => void handleCreateCard(tplId, false)}
+            onTogglePin={(card) => void handleTogglePin(card)}
+            onDeleteCard={(card) => setPendingDeleteCard(card)}
             onMoveDeckCard={(id, dir) => void handleMoveDeckCard(id, dir)}
             onRemoveFromDeck={(id) => void handleRemoveFromDeck(id)}
             onDeployDeck={() => void handleDeployDeck()}
@@ -638,7 +781,6 @@ export function App() {
               assets={assets}
               saving={saving}
               onChangeCard={handleChangeCard}
-              onPromoteToLibrary={() => void handlePromoteToLibrary()}
               onUploadImage={handleUploadImage}
               onDeleteAsset={handleDeleteAsset}
             />
@@ -669,9 +811,79 @@ export function App() {
       <TemplatePicker
         open={pickerOpen}
         templates={templates}
-        defaultKind={tab === 'memo' ? 'memo' : 'library'}
-        onSelect={(tplId, kind, useSample) => void handleCreateCard(tplId, kind, useSample)}
+        onSelect={(tplId, useSample) => void handleCreateCard(tplId, useSample)}
         onClose={() => setPickerOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteCard)}
+        title="確定要刪除這張卡片？"
+        subtitle={
+          pendingDeleteCard
+            ? `${pendingDeleteCard.title}${
+                templates.find((t) => t.id === pendingDeleteCard.templateId)?.categoryLabel
+                  ? ` · ${templates.find((t) => t.id === pendingDeleteCard.templateId)?.categoryLabel}`
+                  : ''
+              }`
+            : undefined
+        }
+        warning={
+          pendingDeleteCard &&
+          (pendingDeleteCard.inDeck || pendingDeleteCard.notesMarkdown.trim().length > 0) ? (
+            <ul className="list-disc space-y-1 pl-4">
+              {pendingDeleteCard.inDeck && <li>此卡片目前位於輪播組，刪除後會一併自輪播組移除。</li>}
+              {pendingDeleteCard.notesMarkdown.trim().length > 0 && (
+                <li>
+                  此卡片包含 {pendingDeleteCard.notesMarkdown.trim().length}{' '}
+                  字完整詳細筆記，將一併永久移除。
+                </li>
+              )}
+            </ul>
+          ) : undefined
+        }
+        description="刪除後此卡片內容將永久移除且無法復原（已上傳的圖片資產會保留於圖片庫中）。"
+        confirmLabel="確認刪除卡片"
+        busy={deletingItem}
+        onCancel={() => setPendingDeleteCard(null)}
+        onConfirm={() => {
+          if (pendingDeleteCard) void handleDeleteCard(pendingDeleteCard);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteNote)}
+        title="確定要從本機書摘庫移除這筆書摘？"
+        subtitle={
+          pendingDeleteNote
+            ? `《${pendingDeleteNote.bookTitle}》${pendingDeleteNote.author ? ` · ${pendingDeleteNote.author}` : ''}`
+            : undefined
+        }
+        warning={
+          pendingDeleteNote?.annotation.trim()
+            ? '此書摘包含你補寫或同步的個人筆記，移除後將一併自本機書摘庫刪除。'
+            : undefined
+        }
+        description={
+          pendingDeleteNote ? (
+            <div className="space-y-1.5">
+              {pendingDeleteNote.quoteText && (
+                <p className="font-editorial line-clamp-3 text-[#141414]">
+                  「{pendingDeleteNote.quoteText}」
+                </p>
+              )}
+              <p className="text-[11px] text-[#6B665E]">
+                僅從本機書摘庫移除，不會影響 Kobo 閱讀器原檔或已轉製的書摘卡。
+              </p>
+            </div>
+          ) : undefined
+        }
+        confirmLabel="確認移除書摘"
+        busyLabel="移除中..."
+        busy={deletingItem}
+        onCancel={() => setPendingDeleteNote(null)}
+        onConfirm={() => {
+          if (pendingDeleteNote) void handleDeleteReadingNote(pendingDeleteNote);
+        }}
       />
 
       {toast && (

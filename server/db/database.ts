@@ -82,9 +82,13 @@ function migrateSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_reading_notes_highlighted ON reading_notes(highlighted_at DESC);
   `);
 
-  // 向後相容遷移：cards 新增可選 source_note_id 以溯源閱讀書摘
+  // 向後相容遷移：cards 新增可選 source_note_id 與 pinned 欄位
   const cardCols = db.prepare('PRAGMA table_info(cards)').all() as Array<{ name: string }>;
   if (!cardCols.some((c) => c.name === 'source_note_id')) {
     db.exec('ALTER TABLE cards ADD COLUMN source_note_id TEXT REFERENCES reading_notes(id) ON DELETE SET NULL;');
   }
+  if (!cardCols.some((c) => c.name === 'pinned')) {
+    db.exec('ALTER TABLE cards ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_cards_pinned ON cards(pinned, updated_at DESC);');
 }

@@ -21,6 +21,7 @@ const createCardSchema = z.object({
   data: z.record(z.unknown()).optional(),
   notesMarkdown: z.string().optional(),
   assetId: z.string().nullable().optional(),
+  pinned: z.boolean().optional(),
   inDeck: z.boolean().optional(),
   useSample: z.boolean().optional(),
 });
@@ -32,6 +33,7 @@ const updateCardSchema = z.object({
   data: z.record(z.unknown()).optional(),
   notesMarkdown: z.string().optional(),
   assetId: z.string().nullable().optional(),
+  pinned: z.boolean().optional(),
   inDeck: z.boolean().optional(),
   deckOrder: z.number().int().min(0).optional(),
 });
@@ -47,10 +49,12 @@ export function createCardsRoute(ctx: AppContext): Hono {
     const kind = c.req.query('kind') as CardKind | undefined;
     const templateId = c.req.query('templateId') as TemplateId | undefined;
     const search = c.req.query('search');
+    const pinnedParam = c.req.query('pinned');
+    const pinned = pinnedParam === 'true' ? true : pinnedParam === 'false' ? false : undefined;
     const inDeckParam = c.req.query('inDeck');
     const inDeck = inDeckParam === 'true' ? true : inDeckParam === 'false' ? false : undefined;
 
-    const cards = ctx.cardsRepo.list({ kind, templateId, search, inDeck });
+    const cards = ctx.cardsRepo.list({ kind, templateId, search, pinned, inDeck });
     return c.json({ cards });
   });
 
@@ -74,6 +78,7 @@ export function createCardsRoute(ctx: AppContext): Hono {
       data: parsed.data ?? (useSample ? plugin.meta.defaultData : plugin.createEmptyData()),
       notesMarkdown: parsed.notesMarkdown ?? (useSample ? plugin.meta.defaultNotesMarkdown ?? '' : ''),
       assetId: parsed.assetId ?? null,
+      pinned: parsed.pinned ?? false,
       inDeck: parsed.inDeck ?? false,
     });
     return c.json({ card }, 201);

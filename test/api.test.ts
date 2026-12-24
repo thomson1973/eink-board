@@ -65,12 +65,44 @@ describe('Hono REST API Integration', () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  it('GET /api/templates returns all 6 templates and preview devices', async () => {
+  it('GET /api/templates returns all 6 templates with categoryLabel and preview devices', async () => {
     const res = await app.request('/api/templates');
     assert.equal(res.status, 200);
-    const json = (await res.json()) as { templates: unknown[]; devices: unknown[] };
+    const json = (await res.json()) as {
+      templates: Array<{ id: string; categoryLabel: string }>;
+      devices: unknown[];
+    };
     assert.equal(json.templates.length, 6);
+    assert.ok(json.templates.every((t) => typeof t.categoryLabel === 'string' && t.categoryLabel.length > 0));
     assert.ok(json.devices.length >= 4);
+  });
+
+  it('PATCH /api/cards/:id toggles pinned status and GET /api/cards?pinned=true filters it', async () => {
+    const createRes = await app.request('/api/cards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateId: 'focus-card',
+        title: '釘選 API 測試卡',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const { card } = (await createRes.json()) as { card: { id: string; pinned: boolean } };
+    assert.equal(card.pinned, false);
+
+    const pinRes = await app.request(`/api/cards/${card.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pinned: true }),
+    });
+    assert.equal(pinRes.status, 200);
+    const { card: pinnedCard } = (await pinRes.json()) as { card: { id: string; pinned: boolean } };
+    assert.equal(pinnedCard.pinned, true);
+
+    const listPinnedRes = await app.request('/api/cards?pinned=true');
+    assert.equal(listPinnedRes.status, 200);
+    const { cards: pinnedCards } = (await listPinnedRes.json()) as { cards: Array<{ id: string }> };
+    assert.ok(pinnedCards.some((c) => c.id === card.id));
   });
 
   it('POST /api/render/preview returns 1ch PNG with X-Eink metadata headers', async () => {
