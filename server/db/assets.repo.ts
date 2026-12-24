@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep, win32 } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import type { AssetRecord } from '../../shared/types.js';
@@ -58,8 +58,14 @@ export class AssetsRepo {
     const id = hash.slice(0, 16);
 
     const existing = this.getRowById(id);
-    if (existing && existsSync(existing.storage_path)) {
-      return rowToAsset(existing);
+    if (existing) {
+      const existingFile = this.resolveStorageFile(existing.storage_path);
+      if (existingFile) {
+        if (existingFile !== existing.storage_path) {
+          this.db.prepare('UPDATE assets SET storage_path = ? WHERE id = ?').run(existingFile, id);
+        }
+        return rowToAsset(existing);
+      }
     }
 
     const ext = EXT_BY_FORMAT[meta.format] || extname(originalFilename).toLowerCase() || '.png';
@@ -70,9 +76,16 @@ export class AssetsRepo {
     const createdAt = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO assets
+        `INSERT INTO assets
           (id, filename, mime_type, width, height, size_bytes, storage_path, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           filename = excluded.filename,
+           mime_type = excluded.mime_type,
+           width = excluded.width,
+           height = excluded.height,
+           size_bytes = excluded.size_bytes,
+           storage_path = excluded.storage_path`,
       )
       .run(id, originalFilename, mimeType, meta.width, meta.height, buffer.length, storagePath, createdAt);
 
@@ -90,7 +103,7 @@ export class AssetsRepo {
 
   async importFile(filePath: string, filename?: string): Promise<AssetRecord> {
     const buf = readFileSync(filePath);
-    return this.saveBuffer(buf, filename || filePath.split('/').pop() || 'image.jpg');
+    return this.saveBuffer(buf, filename || win32.basename(filePath) || 'image.jpg');
   }
 
   list(): AssetRecord[] {
@@ -107,8 +120,10 @@ export class AssetsRepo {
 
   getStoragePath(id: string): { path: string; mimeType: string; filename: string } | null {
     const row = this.getRowById(id);
-    if (!row || !existsSync(row.storage_path)) return null;
-    return { path: row.storage_path, mimeType: row.mime_type, filename: row.filename };
+    if (!row) return null;
+    const resolvedPath = this.resolveStorageFile(row.storage_path);
+    if (!resolvedPath) return null;
+    return { path: resolvedPath, mimeType: row.mime_type, filename: row.filename };
   }
 
   getReferencingCards(id: string): Array<{ id: string; title: string }> {
@@ -137,15 +152,38 @@ export class AssetsRepo {
 
     // 僅刪除位於本機 assetsDir 內的資產實體檔，避免誤刪外部路徑
     const resolvedAssetsDir = resolve(this.assetsDir);
-    const resolvedFile = resolve(row.storage_path);
-    if (
-      resolvedFile.startsWith(resolvedAssetsDir + sep) &&
-      existsSync(resolvedFile)
-    ) {
-      rmSync(resolvedFile, { force: true });
+    const existingFile = this.resolveStorageFile(row.storage_path);
+    if (existingFile) {
+      const resolvedFile = resolve(existingFile);
+      if (resolvedFile.startsWith(resolvedAssetsDir + sep) && existsSync(resolvedFile)) {
+        rmSync(resolvedFile, { force: true });
+      }
     }
 
     return { deleted: true, clearedCardIds };
+  }
+
+  /**
+   * 優先使用資料庫記錄的 storage_path；若跨機搬移 `~/.eink-board` 導致原絕對路徑失效，
+   * 自動 fallback 解析 `<assetsDir>/<basename>`（相容 POSIX 與 Windows 路徑分隔符）。
+   */
+  private resolveStorageFile(storagePath: string): string | null {
+    if (existsSync(storagePath)) {
+      return storagePath;
+    }
+
+    const base = win32.basename(storagePath);
+    if (!base || base === '.' || base === '..') {
+      return null;
+    }
+
+    const resolvedAssetsDir = resolve(this.assetsDir);
+    const fallback = resolve(this.assetsDir, base);
+    if (fallback.startsWith(resolvedAssetsDir + sep) && existsSync(fallback)) {
+      return fallback;
+    }
+
+    return null;
   }
 
   private getRowById(id: string): AssetRow | null {

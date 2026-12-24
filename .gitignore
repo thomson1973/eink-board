@@ -13,3 +13,4 @@ out/
 *.sqlite3
 .env
 .env.*
+docs/handoff/

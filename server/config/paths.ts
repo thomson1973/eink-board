@@ -30,6 +30,7 @@ export interface AppPaths {
   fontsDir: string;
   assetsDir: string;
   backupsDir: string;
+  dbBackupsDir: string;
 }
 
 export function resolveAppPaths(customHome?: string): AppPaths {
@@ -42,12 +43,14 @@ export function resolveAppPaths(customHome?: string): AppPaths {
     fontsDir: join(homeDir, 'fonts'),
     assetsDir: join(homeDir, 'assets'),
     backupsDir: join(homeDir, 'backups'),
+    dbBackupsDir: join(homeDir, 'backups', 'db'),
   };
 
   mkdirSync(paths.homeDir, { recursive: true });
   mkdirSync(paths.fontsDir, { recursive: true });
   mkdirSync(paths.assetsDir, { recursive: true });
   mkdirSync(paths.backupsDir, { recursive: true });
+  mkdirSync(paths.dbBackupsDir, { recursive: true });
 
   return paths;
 }

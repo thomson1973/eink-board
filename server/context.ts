@@ -34,7 +34,7 @@ export interface CreateAppContextOptions {
 
 export async function createAppContext(opts: CreateAppContextOptions = {}): Promise<AppContext> {
   const paths = resolveAppPaths(opts.homeDir);
-  const db = openDatabase(paths.dbPath);
+  const db = openDatabase(paths.dbPath, { backupDir: paths.dbBackupsDir });
   const cardsRepo = new CardsRepo(db);
   const assetsRepo = new AssetsRepo(db, paths.assetsDir);
   const deploymentsRepo = new DeploymentsRepo(db);
