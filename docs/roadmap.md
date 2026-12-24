@@ -35,7 +35,7 @@
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
 | **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 已發行 | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
-| **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 規劃中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
+| **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 進行中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
 | **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
 | **Backlog** | 遠期評估項目 | 暫緩／視需求 | 自由版型 Preset、模板轉換、Google Drive OAuth 直連（Tier 3） |
@@ -124,7 +124,8 @@
 
 ## `v0.3.0` — 自由版型 Phase 1（積木堆疊 MVP）
 
-### `M3-1`：前端 `CardEditor` 模組化拆檔（純重構前置）
+### `M3-1`：前端 `CardEditor` 模組化拆檔（純重構前置）（已完成）
+- **狀態**：已完成（`CardEditor.tsx` 精簡至 188 行，6 款模板表單拆至 `web/src/components/editors/` 並以 `TEMPLATE_EDITOR_MAP` 統一註冊，抽出共用 `AssetPickerPanel.tsx` 含上傳／資產快選／抖動控制／引用刪除確認與自訂擴充槽，`test/card-editor-ui.test.ts` 與既有的 11 個測試套件全數通過）。
 - **目標**：`web/src/components/CardEditor.tsx` 目前已逾 1,560 行，加入自由版型前先拆解為可維護的模組結構。
 - **工作範圍**：
   - 將各模板表單拆至 `web/src/components/editors/`（如 `RecipeEditor.tsx`、`FocusEditor.tsx`、`MarketReceiptEditor.tsx`、`GalleryPosterEditor.tsx`、`BotanicalPosterEditor.tsx`、`ReadingExcerptEditor.tsx`）。
