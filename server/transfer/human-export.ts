@@ -1,17 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
+import { buildBarcodeRenderSpec, normalizeBarcodeInput } from '../../shared/barcode.js';
 import { formatFreeformDateTime } from '../../shared/freeform.js';
-import type {
-  CardRecord,
-  FreeformCardData,
-  FreeformDateTimeBlock,
-  FreeformDividerBlock,
-  FreeformListBlock,
-  FreeformSpacerBlock,
-  FreeformTextBlock,
-  ReadingNoteRecord,
-  TemplateId,
+import {
+  BARCODE_TYPES,
+  type BarcodeType,
+  type CardRecord,
+  type FreeformCardData,
+  type FreeformDateTimeBlock,
+  type FreeformDividerBlock,
+  type FreeformListBlock,
+  type FreeformSpacerBlock,
+  type FreeformTextBlock,
+  type ReadingNoteRecord,
+  type TemplateId,
 } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import { DEFAULT_DEVICE } from '../device/kobo-models.js';
@@ -395,7 +398,14 @@ export function renderCardMarkdown(
       const date = String(data.date || '').trim();
       const orderNo = String(data.orderNo || '').trim();
       const reminder = String(data.reminder || '').trim();
-      const barcodeLabel = String(data.barcodeLabel || '').trim();
+      const rawBarcodeType = String(data.barcodeType || 'decorative');
+      const barcodeType: BarcodeType = BARCODE_TYPES.includes(rawBarcodeType as BarcodeType)
+        ? (rawBarcodeType as BarcodeType)
+        : 'decorative';
+      const barcodeLabel =
+        barcodeType === 'none'
+          ? ''
+          : normalizeBarcodeInput(barcodeType, String(data.barcodeLabel || ''));
       const footerNote = String(data.footerNote || '').trim();
       const sections = Array.isArray(data.sections)
         ? (
@@ -439,7 +449,13 @@ export function renderCardMarkdown(
         lines.push(`> **採買提醒**：${reminder}`);
       }
 
-      const footerParts = [footerNote, barcodeLabel ? `\`${barcodeLabel}\`` : ''].filter(Boolean);
+      const barcodeText =
+        barcodeType === 'tw-carrier' && barcodeLabel
+          ? `手機載具 \`${barcodeLabel}\``
+          : barcodeLabel
+            ? `\`${barcodeLabel}\``
+            : '';
+      const footerParts = [footerNote, barcodeText].filter(Boolean);
       if (footerParts.length > 0) {
         lines.push('');
         lines.push(`*${footerParts.join(' · ')}*`);
@@ -1420,8 +1436,33 @@ export function renderCardHtmlArticle(
       const date = String(data.date || '').trim();
       const orderNo = String(data.orderNo || '').trim();
       const reminder = String(data.reminder || '').trim();
-      const barcodeLabel = String(data.barcodeLabel || '').trim();
+      const rawBarcodeType = String(data.barcodeType || 'decorative');
+      const barcodeType: BarcodeType = BARCODE_TYPES.includes(rawBarcodeType as BarcodeType)
+        ? (rawBarcodeType as BarcodeType)
+        : 'decorative';
+      const barcodeSpec = buildBarcodeRenderSpec({
+        type: barcodeType,
+        value: String(data.barcodeLabel || ''),
+        device: DEFAULT_DEVICE,
+        maxWidthPt: (DEFAULT_DEVICE.width / DEFAULT_DEVICE.ppi) * 72 - 30,
+      });
+      const barcodeLabel = barcodeSpec.mode === 'none' ? '' : barcodeSpec.displayText;
       const footerNote = String(data.footerNote || '').trim();
+      const barcodeSvgHtml =
+        barcodeSpec.mode === 'scannable'
+          ? (() => {
+              const totalW =
+                barcodeSpec.quietLeftPt + barcodeSpec.barsWidthPt + barcodeSpec.quietRightPt;
+              const svgH = barcodeSpec.heightPt + 6;
+              const rects = barcodeSpec.bars
+                .map(
+                  (bar) =>
+                    `<rect x="${(barcodeSpec.quietLeftPt + bar.x * barcodeSpec.unitPt).toFixed(2)}" y="3" width="${(bar.w * barcodeSpec.unitPt).toFixed(2)}" height="${barcodeSpec.heightPt.toFixed(2)}" fill="#000000" />`,
+                )
+                .join('');
+              return `<div style="margin-bottom:4px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW.toFixed(2)} ${svgH.toFixed(2)}" style="max-width:100%;width:${Math.round(totalW * 1.15)}px;height:auto;background:#ffffff;display:inline-block" role="img" aria-label="${escapeHtml(barcodeLabel)}">${rects}</svg></div>`;
+            })()
+          : '';
       const sections = Array.isArray(data.sections)
         ? (
             data.sections as Array<{
@@ -1462,8 +1503,8 @@ export function renderCardHtmlArticle(
             .join('')}
           ${reminder ? `<hr class="receipt-divider" /><div style="font-size:12px;color:var(--ink-soft)">${escapeHtml(reminder)}</div>` : ''}
           ${
-            barcodeLabel || footerNote
-              ? `<hr class="receipt-divider" /><div style="text-align:center;font-size:11px;color:var(--ink-muted)">${barcodeLabel ? `<div>${escapeHtml(barcodeLabel)}</div>` : ''}${footerNote ? `<div style="margin-top:4px">${escapeHtml(footerNote)}</div>` : ''}</div>`
+            barcodeSvgHtml || barcodeLabel || footerNote
+              ? `<hr class="receipt-divider" /><div style="text-align:center;font-size:11px;color:var(--ink-muted)">${barcodeSvgHtml}${barcodeLabel ? `<div>${escapeHtml(barcodeLabel)}</div>` : ''}${footerNote ? `<div style="margin-top:4px">${escapeHtml(footerNote)}</div>` : ''}</div>`
               : ''
           }
         </div>

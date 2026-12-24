@@ -1,10 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { AppSettings, AppSettingsPatch, ExcerptAlign, ExcerptFrame } from '../../shared/types.js';
+import {
+  BARCODE_TYPES,
+  type AppSettings,
+  type AppSettingsPatch,
+  type BarcodeType,
+  type ExcerptAlign,
+  type ExcerptFrame,
+} from '../../shared/types.js';
 import { DEFAULT_DEVICE, KOBO_MODELS_BY_CODE } from '../device/kobo-models.js';
 import { DEFAULT_MAX_DB_BACKUPS } from './database.js';
 
 export const MIN_DB_BACKUPS = 1;
 export const MAX_DB_BACKUPS = 50;
+export const MAX_DEFAULT_BARCODE_VALUE_LEN = 128;
 
 export const VALID_DEVICE_IDS = new Set(
   Object.values(KOBO_MODELS_BY_CODE).map((spec) => spec.id),
@@ -12,6 +20,7 @@ export const VALID_DEVICE_IDS = new Set(
 
 const VALID_EXCERPT_ALIGNS = new Set<ExcerptAlign>(['left', 'center']);
 const VALID_EXCERPT_FRAMES = new Set<ExcerptFrame>(['corners', 'notched', 'minimal']);
+const VALID_BARCODE_TYPES = new Set<BarcodeType>(BARCODE_TYPES);
 
 export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   defaultDeviceId: DEFAULT_DEVICE.id,
@@ -19,6 +28,8 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   maxDbBackups: DEFAULT_MAX_DB_BACKUPS,
   notesDefaultAlign: 'left',
   notesDefaultFrame: 'corners',
+  defaultBarcodeType: 'decorative',
+  defaultBarcodeValue: '',
 });
 
 /**
@@ -31,6 +42,8 @@ export const PORTABLE_SETTING_KEYS: readonly (keyof AppSettings)[] = [
   'maxDbBackups',
   'notesDefaultAlign',
   'notesDefaultFrame',
+  'defaultBarcodeType',
+  'defaultBarcodeValue',
 ];
 
 function parseJsonSafe(raw: string): { ok: true; value: unknown } | { ok: false } {
@@ -74,6 +87,16 @@ function coerceSettingValue<K extends keyof AppSettings>(
     case 'notesDefaultFrame':
       if (typeof raw === 'string' && VALID_EXCERPT_FRAMES.has(raw as ExcerptFrame)) {
         return raw as AppSettings[K];
+      }
+      return undefined;
+    case 'defaultBarcodeType':
+      if (typeof raw === 'string' && VALID_BARCODE_TYPES.has(raw as BarcodeType)) {
+        return raw as AppSettings[K];
+      }
+      return undefined;
+    case 'defaultBarcodeValue':
+      if (typeof raw === 'string' && raw.length <= MAX_DEFAULT_BARCODE_VALUE_LEN) {
+        return raw.trim() as AppSettings[K];
       }
       return undefined;
     default:

@@ -2,6 +2,7 @@
 // 實機校準升級：30cm 閱讀 — 品項與備註 >= 6.0pt、所有文字 <= L120、列間無雜訊、純向量條碼
 
 #import "design-tokens.typ": *
+#import "barcode.typ": render-barcode
 
 #let data = json(bytes(sys.inputs.data))
 #let device = data.device
@@ -20,33 +21,48 @@
   v(3pt)
 }
 
-#let bars = (2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1, 2, 1, 2, 1, 3, 1, 2, 2, 1)
+#let barcode = data.barcode
+#let has-footer-note = data.footerNote != ""
+#let has-footer = barcode.mode != "none" or has-footer-note
+
+#let bottom-margin = if barcode.mode == "scannable" {
+  if has-footer-note { 74pt } else { 64pt }
+} else if barcode.mode == "invalid" {
+  if has-footer-note { 64pt } else { 54pt }
+} else if barcode.mode == "decorative" {
+  56pt
+} else {
+  if has-footer-note { 28pt } else { 14pt }
+}
 
 #set page(
   width: px-to-in(device.width, device.ppi),
   height: px-to-in(device.height, device.ppi),
-  margin: (top: 11pt, bottom: 56pt, left: 15pt, right: 15pt),
+  margin: (top: 11pt, bottom: bottom-margin, left: 15pt, right: 15pt),
   fill: white,
   footer-descent: 8pt,
-  footer: [
+  footer: if has-footer [
     #double-rule()
     #v(2pt)
     #align(center)[
-      #stack(
-        dir: ltr,
-        spacing: 1.2pt,
-        ..bars.map(w => rect(width: w * 0.95pt, height: 14pt, fill: ink-black))
-      )
-      #if data.barcodeLabel != "" [
-        #v(2.5pt)
-        #text(font: mono-fonts, size: 6pt, tracking: 0.14em, fill: ink-secondary)[#data.barcodeLabel]\
+      #if barcode.mode != "none" [
+        #render-barcode(
+          barcode,
+          mono-fonts: mono-fonts,
+          sans-fonts: sans-fonts,
+          ink-black: ink-black,
+          ink-secondary: ink-secondary,
+          ink-muted: ink-muted,
+        )
       ]
-      #if data.footerNote != "" [
-        #v(2pt)
+      #if has-footer-note [
+        #if barcode.mode != "none" { v(2pt) }
         #text(font: mono-fonts, size: 6pt, weight: "bold", tracking: 0.1em, fill: ink-black)[\*\*\* #upper(data.footerNote) \*\*\*]
       ]
     ]
-  ],
+  ] else {
+    none
+  },
 )
 
 #set text(

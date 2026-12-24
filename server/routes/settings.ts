@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { StorageDirectoryStats, StorageOverview } from '../../shared/types.js';
+import { BARCODE_TYPES, type StorageDirectoryStats, type StorageOverview } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import {
   backupDatabase,
@@ -11,7 +11,12 @@ import {
   getDatabaseVersion,
   listDatabaseBackups,
 } from '../db/database.js';
-import { MAX_DB_BACKUPS, MIN_DB_BACKUPS, VALID_DEVICE_IDS } from '../db/settings.repo.js';
+import {
+  MAX_DB_BACKUPS,
+  MAX_DEFAULT_BARCODE_VALUE_LEN,
+  MIN_DB_BACKUPS,
+  VALID_DEVICE_IDS,
+} from '../db/settings.repo.js';
 
 const updateSettingsSchema = z.object({
   defaultDeviceId: z
@@ -24,6 +29,8 @@ const updateSettingsSchema = z.object({
   maxDbBackups: z.number().int().min(MIN_DB_BACKUPS).max(MAX_DB_BACKUPS).optional(),
   notesDefaultAlign: z.enum(['left', 'center']).optional(),
   notesDefaultFrame: z.enum(['corners', 'notched', 'minimal']).optional(),
+  defaultBarcodeType: z.enum(BARCODE_TYPES).optional(),
+  defaultBarcodeValue: z.string().max(MAX_DEFAULT_BARCODE_VALUE_LEN).optional(),
 });
 
 function inspectDirectory(dirPath: string): { exists: boolean; fileCount: number; sizeBytes: number } {

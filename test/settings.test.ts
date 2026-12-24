@@ -35,6 +35,8 @@ describe('SettingsRepo Persistence & Resilience', () => {
       maxDbBackups: 15,
       notesDefaultAlign: 'center',
       notesDefaultFrame: 'notched',
+      defaultBarcodeType: 'tw-carrier',
+      defaultBarcodeValue: '/ABC123+',
     });
 
     assert.deepEqual(updated, {
@@ -43,6 +45,8 @@ describe('SettingsRepo Persistence & Resilience', () => {
       maxDbBackups: 15,
       notesDefaultAlign: 'center',
       notesDefaultFrame: 'notched',
+      defaultBarcodeType: 'tw-carrier',
+      defaultBarcodeValue: '/ABC123+',
     });
     db1.close();
 
@@ -121,6 +125,8 @@ describe('Settings & Storage REST API', () => {
         maxDbBackups: 3,
         notesDefaultAlign: 'center',
         notesDefaultFrame: 'minimal',
+        defaultBarcodeType: 'tw-carrier',
+        defaultBarcodeValue: '/ABC123+',
       }),
     });
     assert.equal(patchRes.status, 200);
@@ -130,6 +136,27 @@ describe('Settings & Storage REST API', () => {
     assert.equal(patched.settings.maxDbBackups, 3);
     assert.equal(patched.settings.notesDefaultAlign, 'center');
     assert.equal(patched.settings.notesDefaultFrame, 'minimal');
+    assert.equal(patched.settings.defaultBarcodeType, 'tw-carrier');
+    assert.equal(patched.settings.defaultBarcodeValue, '/ABC123+');
+
+    // 新建空白採買便條時，應自動帶入設定中心的預設條碼類型與內容
+    const createReceiptRes = await app.request('/api/cards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'memo', templateId: 'market-receipt' }),
+    });
+    assert.equal(createReceiptRes.status, 201);
+    const createdReceipt = (await createReceiptRes.json()) as {
+      card: { id: string; data: Record<string, unknown> };
+    };
+    assert.equal(createdReceipt.card.data.barcodeType, 'tw-carrier');
+    assert.equal(createdReceipt.card.data.barcodeLabel, '/ABC123+');
+
+    // 清理此測試卡片，避免影響後續 storage 測試的初始 5 張卡片計數
+    const delReceiptRes = await app.request(`/api/cards/${createdReceipt.card.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(delReceiptRes.status, 200);
 
     const get2 = await app.request('/api/settings');
     assert.equal(get2.status, 200);

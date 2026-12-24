@@ -2,7 +2,9 @@ import { Check, ChevronDown, ChevronRight, Layers, Pin } from 'lucide-react';
 import { useState } from 'react';
 import type {
   AssetRecord,
+  BarcodeType,
   CardRecord,
+  DeviceSpec,
   ImageCropPosition,
   ImageDitherStyle,
   TemplateMeta,
@@ -20,6 +22,8 @@ export interface CardEditorProps {
   template: TemplateMeta;
   assets: AssetRecord[];
   saving: boolean;
+  defaultBarcode?: { type: BarcodeType; value: string };
+  previewDevice?: DeviceSpec;
   onChangeCard: (patch: Partial<CardRecord>) => void;
   onUploadImage: (file: File) => Promise<void>;
   onDeleteAsset: (asset: AssetRecord) => Promise<void>;
@@ -31,6 +35,8 @@ export function CardEditor({
   template,
   assets,
   saving,
+  defaultBarcode,
+  previewDevice,
   onChangeCard,
   onUploadImage,
   onDeleteAsset,
@@ -147,7 +153,13 @@ export function CardEditor({
 
           {/* 各模板專屬表單 */}
           {ActiveTemplateEditor && (
-            <ActiveTemplateEditor data={data} setField={setField} setFields={setFields} />
+            <ActiveTemplateEditor
+              data={data}
+              setField={setField}
+              setFields={setFields}
+              defaultBarcode={defaultBarcode}
+              previewDevice={previewDevice}
+            />
           )}
 
           {/* 完整長文筆記（持久化保存，但不印上電子紙） */}

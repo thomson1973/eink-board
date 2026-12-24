@@ -148,7 +148,7 @@ describe('M2-3 Portable Archive (Export / Preview / Import / API / CLI)', () => 
       assert.equal(exported.manifest.counts.cards, 3);
       assert.equal(exported.manifest.counts.readingNotes, 2);
       assert.equal(exported.manifest.counts.assets, 2);
-      assert.equal(exported.manifest.counts.settings, 5);
+      assert.equal(exported.manifest.counts.settings, 7);
 
       // 驗證 ZIP 內部結構與本機機密隔離
       const unzipped = unzipSync(exported.buffer);

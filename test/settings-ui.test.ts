@@ -18,6 +18,8 @@ const SAMPLE_SETTINGS: AppSettings = {
   maxDbBackups: 10,
   notesDefaultAlign: 'left',
   notesDefaultFrame: 'corners',
+  defaultBarcodeType: 'tw-carrier',
+  defaultBarcodeValue: '/ABC123+',
 };
 
 const SAMPLE_STORAGE: StorageOverview = {
@@ -154,6 +156,10 @@ describe('Settings Formatters & UI Components', () => {
     assert.ok(html.includes('aria-checked="true"'));
     assert.ok(html.includes('資料庫自動備份保留上限'));
     assert.ok(html.includes('value="10"'));
+    assert.ok(html.includes('採買便條預設條碼'));
+    assert.ok(html.includes('手機載具'));
+    assert.ok(html.includes('value="/ABC123+"'));
+    assert.ok(html.includes('格式正確（台灣手機載具 · Code 39）'));
   });
 
   it('renders Storage tab with homeDir, EINK_BOARD_HOME note, directory sizes, and DB backup list', () => {

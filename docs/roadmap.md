@@ -186,7 +186,7 @@
   - **進階積木**：
     - `callout`（左直線引文／備忘提示框，可選標籤與對齊）
     - `kv`（左右對齊鍵值列，適合課表、菜單、沖煮參數表）
-    - `barcode`（純向量條碼與標籤文字，重用 `market-receipt.typ` 向量繪製邏輯）
+    - `barcode`（重用已抽離的 `shared/barcode.ts` 與 `server/templates/typst/barcode.typ` 實掃向量條碼引擎，支援裝飾／手機載具／通用 Code 128／隱藏，並於此階段評估加入 QR Code 積木）
   - 同步更新 `freeform` 的 Markdown / HTML 匯出支援（含圖片相對路徑）。
 - **驗收條件**：含多張圖片＋進階元件的自由版型在 4 種 Kobo 尺寸下通過渲染測試且預覽流暢。
 

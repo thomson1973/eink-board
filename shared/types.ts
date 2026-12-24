@@ -125,6 +125,9 @@ export type ReadingNoteType = 'highlight' | 'note' | 'dogear';
 export type ExcerptAlign = 'left' | 'center';
 export type ExcerptFrame = 'corners' | 'notched' | 'minimal';
 
+export const BARCODE_TYPES = ['decorative', 'tw-carrier', 'code128', 'none'] as const;
+export type BarcodeType = (typeof BARCODE_TYPES)[number];
+
 export type ImageDitherStyle = 'atkinson' | 'grayscale-16';
 export type ImageCropPosition = 'attention' | 'centre' | 'entropy';
 export type DeployMode = 'single' | 'deck';
@@ -307,6 +310,8 @@ export interface AppSettings {
   maxDbBackups: number;
   notesDefaultAlign: ExcerptAlign;
   notesDefaultFrame: ExcerptFrame;
+  defaultBarcodeType: BarcodeType;
+  defaultBarcodeValue: string;
 }
 
 export type AppSettingsPatch = Partial<AppSettings>;

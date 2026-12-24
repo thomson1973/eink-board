@@ -249,6 +249,61 @@ describe('CardEditor Modular Refactor (M3-1)', () => {
     assert.ok(htmlCustomRefs.includes('目前有 2 張卡片正在使用此圖片'));
   });
 
+  it('renders MarketReceiptEditor barcode controls, scannable validation feedback, and apply-default action', () => {
+    const receiptTpl = templates.find((t) => t.id === 'market-receipt')!;
+
+    // 1. 有效的手機載具 + 顯示實掃規格
+    const validCard = makeCard(receiptTpl, {
+      data: {
+        ...receiptTpl.defaultData,
+        barcodeType: 'tw-carrier',
+        barcodeLabel: '/ABC123+',
+      },
+    });
+    const htmlValid = renderToStaticMarkup(
+      createElement(CardEditor, {
+        card: validCard,
+        cards: [validCard],
+        template: receiptTpl,
+        assets: SAMPLE_ASSETS,
+        saving: false,
+        defaultBarcode: { type: 'tw-carrier', value: '/XYZ987-' },
+        onChangeCard: () => {},
+        onUploadImage: async () => {},
+        onDeleteAsset: async () => {},
+      }),
+    );
+    assert.ok(htmlValid.includes('裝飾條碼'));
+    assert.ok(htmlValid.includes('手機載具'));
+    assert.ok(htmlValid.includes('通用條碼'));
+    assert.ok(htmlValid.includes('隱藏條碼'));
+    assert.ok(htmlValid.includes('已達實掃規格'));
+    assert.ok(htmlValid.includes('Code 39'));
+    assert.ok(htmlValid.includes('套用預設條碼'));
+
+    // 2. 格式不符的手機載具 -> 顯示明確錯誤提示
+    const invalidCard = makeCard(receiptTpl, {
+      data: {
+        ...receiptTpl.defaultData,
+        barcodeType: 'tw-carrier',
+        barcodeLabel: 'ABC123',
+      },
+    });
+    const htmlInvalid = renderToStaticMarkup(
+      createElement(CardEditor, {
+        card: invalidCard,
+        cards: [invalidCard],
+        template: receiptTpl,
+        assets: SAMPLE_ASSETS,
+        saving: false,
+        onChangeCard: () => {},
+        onUploadImage: async () => {},
+        onDeleteAsset: async () => {},
+      }),
+    );
+    assert.ok(htmlInvalid.includes('手機載具須以「/」開頭'));
+  });
+
   it('renders TemplatePicker modal with viewport max-height and contained vertical scroll for all 7 templates', () => {
     const html = renderToStaticMarkup(
       createElement(TemplatePicker, {

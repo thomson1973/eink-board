@@ -109,6 +109,8 @@ export function App() {
     maxDbBackups: 10,
     notesDefaultAlign: 'left',
     notesDefaultFrame: 'corners',
+    defaultBarcodeType: 'decorative',
+    defaultBarcodeValue: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [storageOverview, setStorageOverview] = useState<StorageOverview | null>(null);
@@ -992,6 +994,11 @@ export function App() {
               template={activeTemplate}
               assets={assets}
               saving={saving}
+              defaultBarcode={{
+                type: appSettings.defaultBarcodeType,
+                value: appSettings.defaultBarcodeValue,
+              }}
+              previewDevice={devices.find((d) => d.id === selectedDeviceId) ?? devices[0]}
               onChangeCard={handleChangeCard}
               onUploadImage={handleUploadImage}
               onDeleteAsset={handleDeleteAsset}

@@ -203,6 +203,85 @@ describe('Typst E-Ink Render Engine', () => {
     }
   });
 
+  it('renders market-receipt cleanly across all 4 barcode modes and invalid fallback with crisp binary scanlines', async () => {
+    const base = TEMPLATE_PLUGINS['market-receipt'].meta.defaultData;
+    const cases = [
+      { barcodeType: 'decorative', barcodeLabel: '2026  1224  0001  EINK' },
+      { barcodeType: 'tw-carrier', barcodeLabel: '/ABC123+' },
+      { barcodeType: 'code128', barcodeLabel: '0912345678' },
+      { barcodeType: 'none', barcodeLabel: '' },
+      { barcodeType: 'tw-carrier', barcodeLabel: 'INVALID' },
+    ];
+
+    for (const c of cases) {
+      for (const device of PREVIEW_DEVICES) {
+        const res = await engine.render({
+          templateId: 'market-receipt',
+          data: { ...base, ...c },
+          device,
+          useCache: false,
+        });
+        assert.equal(
+          res.meta.pages,
+          1,
+          `market-receipt (${c.barcodeType}/${c.barcodeLabel}) on ${device.name} should fit on 1 page`,
+        );
+        assert.equal(res.meta.overflow, false);
+      }
+    }
+
+    // 驗證手機載具實掃條碼區為高純度純黑白像素（無抗鋸齒糊邊）
+    const carrierRes = await engine.render({
+      templateId: 'market-receipt',
+      data: { ...base, barcodeType: 'tw-carrier', barcodeLabel: '/ABC123+', footerNote: '' },
+      device: clara2e,
+      useCache: false,
+    });
+    const { data, info } = await sharp(carrierRes.pngBuffer)
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    // 在底部頁尾區搜尋含大量黑條轉換的條碼掃描線
+    let barcodeRowsFound = 0;
+    let totalBinaryPixels = 0;
+    let totalSampledPixels = 0;
+    for (let y = Math.floor(info.height * 0.8); y < info.height - 20; y++) {
+      let transitions = 0;
+      let prevDark = false;
+      for (let x = 60; x < info.width - 60; x++) {
+        const px = data[y * info.width + x];
+        const dark = px < 128;
+        if (dark !== prevDark) {
+          transitions += 1;
+          prevDark = dark;
+        }
+      }
+      // 8 碼 Code 39（含起訖碼）共有 50 條黑條 = 100 次黑白邊界轉換
+      if (transitions === 100) {
+        barcodeRowsFound += 1;
+        for (let x = 60; x < info.width - 60; x++) {
+          const px = data[y * info.width + x];
+          totalSampledPixels += 1;
+          if (px === 0 || px === 255) {
+            totalBinaryPixels += 1;
+          }
+        }
+      }
+    }
+
+    assert.ok(
+      barcodeRowsFound >= 100,
+      `Expected >= 100 crisp scanlines with exactly 100 bar edges for 8-char Code 39, got ${barcodeRowsFound}`,
+    );
+    const binaryPurity = (totalBinaryPixels / totalSampledPixels) * 100;
+    assert.equal(
+      binaryPurity,
+      100,
+      `Expected 100% pure binary pixels on pixel-snapped barcode scanlines, got ${binaryPurity.toFixed(2)}%`,
+    );
+  });
+
   it('returns LRU cache hits on repeated identical renders', async () => {
     const data = TEMPLATE_PLUGINS['focus-card'].meta.defaultData;
     const first = await engine.render({ templateId: 'focus-card', data, device: clara2e });

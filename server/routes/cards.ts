@@ -63,12 +63,29 @@ export function createCardsRoute(ctx: AppContext): Hono {
     const plugin = getTemplatePlugin(parsed.templateId);
 
     const useSample = parsed.useSample === true;
+    let initialData: Record<string, unknown>;
+    if (parsed.data) {
+      initialData = parsed.data;
+    } else if (useSample) {
+      initialData = structuredClone(plugin.meta.defaultData);
+    } else {
+      initialData = plugin.createEmptyData();
+      if (parsed.templateId === 'market-receipt') {
+        const settings = ctx.settingsRepo.getAll();
+        initialData = {
+          ...initialData,
+          barcodeType: settings.defaultBarcodeType,
+          barcodeLabel: settings.defaultBarcodeValue,
+        };
+      }
+    }
+
     const card = ctx.cardsRepo.create({
       kind: parsed.kind,
       templateId: parsed.templateId,
       title: parsed.title || (useSample ? plugin.meta.defaultTitle : plugin.emptyTitle),
       tags: parsed.tags ?? [],
-      data: parsed.data ?? (useSample ? plugin.meta.defaultData : plugin.createEmptyData()),
+      data: initialData,
       notesMarkdown: parsed.notesMarkdown ?? (useSample ? plugin.meta.defaultNotesMarkdown ?? '' : ''),
       assetId: parsed.assetId ?? null,
       pinned: parsed.pinned ?? false,

@@ -1,10 +1,16 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import {
+  BARCODE_TYPE_OPTIONS,
+  buildBarcodeRenderSpec,
+  normalizeBarcodeInput,
+} from '../../../../shared/barcode';
 import {
   formatReceiptDateTime,
   parseReceiptDateTime,
   syncReceiptOrderNo,
 } from '../../../../shared/date-format';
+import { BARCODE_TYPES, type BarcodeType } from '../../../../shared/types';
 import { DateFieldControl } from '../DateTimePicker';
 import { SortableItem, useSortableList } from '../SortableList';
 import { inputBaseCls, inputCls, labelCls, type TemplateEditorProps } from './editor-styles';
@@ -119,13 +125,45 @@ function ReceiptSectionBlock({
   );
 }
 
-export function MarketReceiptEditor({ data, setField, setFields }: TemplateEditorProps) {
+export function MarketReceiptEditor({
+  data,
+  setField,
+  setFields,
+  defaultBarcode,
+  previewDevice,
+}: TemplateEditorProps) {
   const sections = (data.sections as ReceiptSectionData[]) || [];
   const sectionSort = useSortableList('receipt-sections', sections, (next) =>
     setField('sections', next),
   );
   const dateText = String(data.date ?? '');
   const parsedReceipt = parseReceiptDateTime(dateText);
+
+  const rawBarcodeType = String(data.barcodeType ?? 'decorative');
+  const barcodeType: BarcodeType = BARCODE_TYPES.includes(rawBarcodeType as BarcodeType)
+    ? (rawBarcodeType as BarcodeType)
+    : 'decorative';
+  const barcodeLabel = String(data.barcodeLabel ?? '');
+  const activeBarcodeOption =
+    BARCODE_TYPE_OPTIONS.find((opt) => opt.value === barcodeType) ?? BARCODE_TYPE_OPTIONS[0];
+
+  const checkDevice = previewDevice ?? { width: 1072, ppi: 300 };
+  const barcodeSpec = buildBarcodeRenderSpec({
+    type: barcodeType,
+    value: barcodeLabel,
+    device: checkDevice,
+    maxWidthPt: (checkDevice.width / checkDevice.ppi) * 72 - 30,
+  });
+
+  const hasSavedDefaultBarcode = Boolean(
+    defaultBarcode &&
+      (defaultBarcode.type !== 'decorative' || defaultBarcode.value.trim().length > 0),
+  );
+  const matchesDefaultBarcode = Boolean(
+    defaultBarcode &&
+      barcodeType === defaultBarcode.type &&
+      barcodeLabel === defaultBarcode.value,
+  );
 
   return (
     <div className="space-y-4">
@@ -215,8 +253,8 @@ export function MarketReceiptEditor({ data, setField, setFields }: TemplateEdito
         ))}
       </div>
 
-      <div className="grid gap-3 rounded-md border border-[#DFD9CE] bg-white p-4 sm:grid-cols-2">
-        <div className="sm:col-span-2">
+      <div className="space-y-3 rounded-md border border-[#DFD9CE] bg-white p-4">
+        <div>
           <label className={labelCls}>底部提醒（MEMO）</label>
           <input
             className={inputCls}
@@ -224,14 +262,99 @@ export function MarketReceiptEditor({ data, setField, setFields }: TemplateEdito
             onChange={(e) => setField('reminder', e.target.value)}
           />
         </div>
-        <div>
-          <label className={labelCls}>條碼文字</label>
-          <input
-            className={inputCls}
-            value={String(data.barcodeLabel ?? '')}
-            onChange={(e) => setField('barcodeLabel', e.target.value)}
-          />
+
+        {/* 底部條碼設定 */}
+        <div className="space-y-2.5 rounded border border-[#EFECE4] bg-[#FAF8F4] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={labelCls + ' mb-0'}>底部條碼類型</span>
+            {hasSavedDefaultBarcode && defaultBarcode && !matchesDefaultBarcode && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFields({
+                    barcodeType: defaultBarcode.type,
+                    barcodeLabel: defaultBarcode.value,
+                  })
+                }
+                className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#D4CEC2] bg-white px-2 py-0.5 text-[11px] font-medium text-[#141414] hover:border-[#141414]"
+              >
+                <Sparkles className="h-3 w-3" />
+                套用預設條碼
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {BARCODE_TYPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  const nextPatch: Record<string, unknown> = { barcodeType: opt.value };
+                  if (opt.value === 'tw-carrier' && barcodeLabel) {
+                    nextPatch.barcodeLabel = normalizeBarcodeInput('tw-carrier', barcodeLabel);
+                  }
+                  setFields(nextPatch);
+                }}
+                className={`cursor-pointer rounded border px-2 py-1.5 text-xs font-medium transition ${
+                  barcodeType === opt.value
+                    ? 'border-[#141414] bg-[#141414] text-[#F7F5F0]'
+                    : 'border-[#DFD9CE] bg-white text-[#5E5952] hover:border-[#141414]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-[#6B665E]">
+            {activeBarcodeOption.description}
+          </p>
+
+          {barcodeType !== 'none' && (
+            <div>
+              <label className={labelCls}>
+                {barcodeType === 'tw-carrier'
+                  ? '條碼文字（手機載具）'
+                  : barcodeType === 'code128'
+                    ? '條碼文字（通用條碼內容）'
+                    : '條碼文字'}
+              </label>
+              <input
+                className={`${inputCls} ${barcodeType !== 'decorative' ? 'font-mono-tech' : ''}`}
+                placeholder={activeBarcodeOption.placeholder}
+                value={barcodeLabel}
+                onChange={(e) => setField('barcodeLabel', e.target.value)}
+                onBlur={() => {
+                  if (barcodeType === 'tw-carrier' && barcodeLabel) {
+                    const normalized = normalizeBarcodeInput('tw-carrier', barcodeLabel);
+                    if (normalized !== barcodeLabel) {
+                      setField('barcodeLabel', normalized);
+                    }
+                  }
+                }}
+              />
+
+              {barcodeSpec.mode === 'scannable' && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#2F6B3E]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    已達實掃規格（{barcodeSpec.symbology === 'code39' ? 'Code 39' : 'Code 128'} ·
+                    窄線 {barcodeSpec.unitPx}px / {barcodeSpec.xDimMm}mm · 像素對齊）
+                  </span>
+                </div>
+              )}
+
+              {barcodeSpec.mode === 'invalid' && barcodeSpec.errorMessage && (
+                <div className="mt-1.5 flex items-start gap-1.5 rounded border border-[#E5B87B] bg-[#FFF8EC] px-2.5 py-1.5 text-[11px] text-[#7A4B10]">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{barcodeSpec.errorMessage}</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
+
         <div>
           <label className={labelCls}>頁尾結語</label>
           <input

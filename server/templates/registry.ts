@@ -1,20 +1,23 @@
 import { join } from 'node:path';
 import { z } from 'zod';
+import { buildBarcodeRenderSpec } from '../../shared/barcode.js';
 import { getDateParts } from '../../shared/date-format.js';
 import {
   createDefaultFreeformBar,
   createFreeformPresetData,
   formatFreeformDateTime,
 } from '../../shared/freeform.js';
-import type {
-  DeviceSpec,
-  FreeformBlock,
-  FreeformCardData,
-  FreeformDateTimeBlock,
-  ImageCropPosition,
-  ImageDitherStyle,
-  TemplateId,
-  TemplateMeta,
+import {
+  BARCODE_TYPES,
+  type BarcodeType,
+  type DeviceSpec,
+  type FreeformBlock,
+  type FreeformCardData,
+  type FreeformDateTimeBlock,
+  type ImageCropPosition,
+  type ImageDitherStyle,
+  type TemplateId,
+  type TemplateMeta,
 } from '../../shared/types.js';
 import { BUNDLED_ASSETS_DIR, TYPST_TEMPLATES_DIR } from '../config/paths.js';
 
@@ -122,6 +125,7 @@ const marketReceiptSchema = z.object({
     )
     .default([]),
   reminder: z.string().default(''),
+  barcodeType: z.enum(BARCODE_TYPES).catch('decorative').default('decorative'),
   barcodeLabel: z.string().default(''),
   footerNote: z.string().default(''),
 });
@@ -484,6 +488,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
         orderNo: today.orderNo,
         sections: [{ category: '', items: [{ name: '', memo: '', qty: '' }] }],
         reminder: '',
+        barcodeType: 'decorative',
         barcodeLabel: '',
         footerNote: '',
       };
@@ -531,12 +536,22 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
           },
         ],
         reminder: '記得帶保冷袋與兩個環保袋；若百里香缺貨可改買乾燥義式香料。',
+        barcodeType: 'decorative',
         barcodeLabel: '2026  1223  0008  EINK',
         footerNote: 'THANK YOU · COOK SLOWLY',
       },
     },
     buildTypstInput(device, parsedData) {
-      return { ...parsedData, device };
+      const pageWidthPt = (device.width / device.ppi) * 72;
+      const barcodeType = (parsedData.barcodeType as BarcodeType | undefined) ?? 'decorative';
+      const barcodeLabel = String(parsedData.barcodeLabel ?? '');
+      const barcode = buildBarcodeRenderSpec({
+        type: barcodeType,
+        value: barcodeLabel,
+        device,
+        maxWidthPt: pageWidthPt - 30,
+      });
+      return { ...parsedData, barcode, device };
     },
   },
 

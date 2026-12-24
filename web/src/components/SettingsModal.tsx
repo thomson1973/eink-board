@@ -21,6 +21,11 @@ import {
   X,
 } from 'lucide-react';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import {
+  BARCODE_TYPE_OPTIONS,
+  normalizeBarcodeInput,
+  validateBarcodeValue,
+} from '../../../shared/barcode';
 import { formatBytes, formatDateTimeLabel } from '../../../shared/format';
 import type {
   AppSettings,
@@ -140,6 +145,7 @@ export function SettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [backupLimitDraft, setBackupLimitDraft] = useState(String(settings.maxDbBackups));
+  const [barcodeValueDraft, setBarcodeValueDraft] = useState(settings.defaultBarcodeValue);
 
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
   const previewSeqRef = useRef(0);
@@ -171,6 +177,10 @@ export function SettingsModal({
   useEffect(() => {
     setBackupLimitDraft(String(settings.maxDbBackups));
   }, [settings.maxDbBackups]);
+
+  useEffect(() => {
+    setBarcodeValueDraft(settings.defaultBarcodeValue);
+  }, [settings.defaultBarcodeValue]);
 
   useEffect(() => {
     if (!open) return;
@@ -207,6 +217,25 @@ export function SettingsModal({
     setBackupLimitDraft(String(clamped));
     if (clamped !== settings.maxDbBackups) {
       void onUpdateSettings({ maxDbBackups: clamped });
+    }
+  };
+
+  const activeDefaultBarcodeOption =
+    BARCODE_TYPE_OPTIONS.find((opt) => opt.value === settings.defaultBarcodeType) ??
+    BARCODE_TYPE_OPTIONS[0];
+  const defaultBarcodeValidation = validateBarcodeValue(
+    settings.defaultBarcodeType,
+    barcodeValueDraft,
+  );
+
+  const commitDefaultBarcodeValue = (raw: string) => {
+    const normalized =
+      settings.defaultBarcodeType === 'tw-carrier'
+        ? normalizeBarcodeInput('tw-carrier', raw)
+        : raw.trim();
+    setBarcodeValueDraft(normalized);
+    if (normalized !== settings.defaultBarcodeValue) {
+      void onUpdateSettings({ defaultBarcodeValue: normalized });
     }
   };
 
@@ -527,6 +556,103 @@ export function SettingsModal({
                           ))}
                         </div>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* 採買便條預設條碼 */}
+                  <div className="rounded-md border border-[#DFD9CE] bg-white p-4">
+                    <div className="text-xs font-semibold text-[#141414]">
+                      採買便條預設條碼
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#6B665E]">
+                      新建空白採買便條時自動帶入的條碼類型與內容（例如固定放自己的電子發票手機載具）；既有卡片也能於編輯器一鍵套用。
+                    </p>
+                    <div className="mt-3 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {BARCODE_TYPE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                              const patch: AppSettingsPatch = { defaultBarcodeType: opt.value };
+                              if (opt.value === 'tw-carrier' && barcodeValueDraft) {
+                                const normalized = normalizeBarcodeInput(
+                                  'tw-carrier',
+                                  barcodeValueDraft,
+                                );
+                                setBarcodeValueDraft(normalized);
+                                patch.defaultBarcodeValue = normalized;
+                              }
+                              void onUpdateSettings(patch);
+                            }}
+                            className={`cursor-pointer rounded border px-2 py-1.5 text-xs font-medium transition ${
+                              settings.defaultBarcodeType === opt.value
+                                ? 'border-[#141414] bg-[#141414] text-[#F7F5F0]'
+                                : 'border-[#DFD9CE] bg-[#FAF8F4] text-[#5E5952] hover:border-[#141414]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {settings.defaultBarcodeType !== 'none' && (
+                        <div>
+                          <label
+                            htmlFor="setting-default-barcode-value"
+                            className="mb-1 block text-[11px] font-medium text-[#5E5952]"
+                          >
+                            預設條碼內容
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              id="setting-default-barcode-value"
+                              type="text"
+                              value={barcodeValueDraft}
+                              placeholder={activeDefaultBarcodeOption.placeholder}
+                              onChange={(e) => setBarcodeValueDraft(e.target.value)}
+                              onBlur={() => commitDefaultBarcodeValue(barcodeValueDraft)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  commitDefaultBarcodeValue(barcodeValueDraft);
+                                }
+                              }}
+                              className="font-mono-tech min-w-0 flex-1 rounded border border-[#DFD9CE] bg-[#FAF8F4] px-2.5 py-1.5 text-xs text-[#141414] placeholder:text-[#A39D92] focus:border-[#141414] focus:bg-white focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                savingSettings ||
+                                barcodeValueDraft.trim() === settings.defaultBarcodeValue
+                              }
+                              onClick={() => commitDefaultBarcodeValue(barcodeValueDraft)}
+                              className="shrink-0 cursor-pointer rounded border border-[#141414] bg-[#141414] px-3 py-1.5 text-xs font-medium text-[#F7F5F0] transition hover:bg-[#2E2E2E] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              套用
+                            </button>
+                          </div>
+
+                          {settings.defaultBarcodeType !== 'decorative' &&
+                            barcodeValueDraft.trim().length > 0 &&
+                            (defaultBarcodeValidation.ok ? (
+                              <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[#2F6B3E]">
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  格式正確（
+                                  {settings.defaultBarcodeType === 'tw-carrier'
+                                    ? '台灣手機載具 · Code 39'
+                                    : '通用條碼 · Code 128'}
+                                  ）
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[#8F5312]">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                <span>{defaultBarcodeValidation.message}</span>
+                              </p>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 

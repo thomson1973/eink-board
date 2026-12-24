@@ -1,3 +1,5 @@
+import type { BarcodeType, DeviceSpec } from '../../../../shared/types';
+
 export const inputBaseCls =
   'rounded border border-[#DFD9CE] bg-white px-2.5 py-1.5 text-xs text-[#141414] placeholder:text-[#A39D92] focus:border-[#141414] focus:outline-none';
 
@@ -10,4 +12,6 @@ export interface TemplateEditorProps {
   data: Record<string, unknown>;
   setField: (key: string, value: unknown) => void;
   setFields: (patch: Record<string, unknown>) => void;
+  defaultBarcode?: { type: BarcodeType; value: string };
+  previewDevice?: DeviceSpec;
 }
