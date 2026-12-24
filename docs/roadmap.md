@@ -36,7 +36,7 @@
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
 | **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 已發行 | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
 | **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 已發行 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
-| **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
+| **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 進行中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
 | **Backlog** | 遠期評估項目 | 暫緩／視需求 | 自由版型 Preset、模板轉換、Google Drive OAuth 直連（Tier 3） |
 
@@ -169,7 +169,8 @@
 
 ## `v0.4.0` — 自由版型 Phase 2（影像積木與進階元件）
 
-### `M4-1`：多圖渲染管線、抖動快取與 `card_assets` 關聯追蹤
+### `M4-1`：多圖渲染管線、抖動快取與 `card_assets` 關聯追蹤（已完成）
+- **狀態**：已完成（SQLite `user_version = 2` 新增 `card_assets` 關聯表與自動回填遷移、`shared/card-assets.ts` 前後端共用資產引用解析、`CardsRepo` 自動同步與 `AssetsRepo.getReferencingCards()/delete()` 雙來源追蹤、`RenderEngine` 泛化為多圖槽 `computeImageSlots?()` 搭配單圖 dithering LRU 快取、`freeform` 多圖槽與 Typst「圖片已移除」極簡虛線降級佔位框、`/api/assets/:id/references` 與前端 `AssetPickerPanel` 多圖引用警示、`test/multi-image-pipeline.test.ts` 與既有的 14 個測試套件共 95 項測試全數通過）。
 - **目標**：解除現有 `RenderEngine` 與資料庫「一卡僅限一圖」的架構限制，並優化含圖卡片的即時預覽效能。
 - **工作範圍**：
   - DB 遷移（`user_version` 遞增）：新增純加法關聯表 `card_assets(card_id TEXT REFERENCES cards(id) ON DELETE CASCADE, asset_id TEXT REFERENCES assets(id) ON DELETE CASCADE, PRIMARY KEY (card_id, asset_id))`；於 `CardsRepo.create/update` 自動同步卡片所引用的 `assetId` 清單，`AssetsRepo.getReferencingCards()` 與 `delete()` 同步涵蓋 `cards.asset_id` 與 `card_assets`。

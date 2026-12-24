@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { extractCardAssetIds } from '../../shared/card-assets.js';
 import type { CardKind, CardRecord, TemplateId } from '../../shared/types.js';
 
 interface CardRow {
@@ -127,29 +128,34 @@ export class CardsRepo {
     const pinned = input.pinned ? 1 : 0;
     const inDeck = input.inDeck ? 1 : 0;
     const deckOrder = inDeck ? this.nextDeckOrder() : 0;
+    const assetId = input.assetId ?? null;
 
-    this.db
-      .prepare(
-        `INSERT INTO cards
-          (id, kind, template_id, title, tags_json, data_json, notes_markdown, asset_id, source_note_id, pinned, in_deck, deck_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        input.kind,
-        input.templateId,
-        input.title.trim() || '未命名卡片',
-        JSON.stringify(input.tags ?? []),
-        JSON.stringify(input.data),
-        input.notesMarkdown ?? '',
-        input.assetId ?? null,
-        input.sourceNoteId ?? null,
-        pinned,
-        inDeck,
-        deckOrder,
-        now,
-        now,
-      );
+    this.withSavepoint('sp_card_create', () => {
+      this.db
+        .prepare(
+          `INSERT INTO cards
+            (id, kind, template_id, title, tags_json, data_json, notes_markdown, asset_id, source_note_id, pinned, in_deck, deck_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.kind,
+          input.templateId,
+          input.title.trim() || '未命名卡片',
+          JSON.stringify(input.tags ?? []),
+          JSON.stringify(input.data),
+          input.notesMarkdown ?? '',
+          assetId,
+          input.sourceNoteId ?? null,
+          pinned,
+          inDeck,
+          deckOrder,
+          now,
+          now,
+        );
+
+      this.syncCardAssets(id, extractCardAssetIds({ assetId, data: input.data }));
+    });
 
     return this.getById(id)!;
   }
@@ -165,29 +171,42 @@ export class CardsRepo {
     if (patch.inDeck === true && !existing.inDeck && patch.deckOrder === undefined) {
       nextDeckOrder = this.nextDeckOrder();
     }
+    const nextData = patch.data ?? existing.data;
+    const nextAssetId = patch.assetId !== undefined ? patch.assetId : existing.assetId;
 
-    this.db
-      .prepare(
-        `UPDATE cards
-         SET kind = ?, title = ?, tags_json = ?, data_json = ?, notes_markdown = ?,
-             asset_id = ?, pinned = ?, in_deck = ?, deck_order = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .run(
-        patch.kind ?? existing.kind,
-        (patch.title ?? existing.title).trim() || '未命名卡片',
-        JSON.stringify(patch.tags ?? existing.tags),
-        JSON.stringify(patch.data ?? existing.data),
-        patch.notesMarkdown !== undefined ? patch.notesMarkdown : existing.notesMarkdown,
-        patch.assetId !== undefined ? patch.assetId : existing.assetId,
-        nextPinned ? 1 : 0,
-        nextInDeck ? 1 : 0,
-        nextDeckOrder,
-        now,
-        id,
-      );
+    this.withSavepoint('sp_card_update', () => {
+      this.db
+        .prepare(
+          `UPDATE cards
+           SET kind = ?, title = ?, tags_json = ?, data_json = ?, notes_markdown = ?,
+               asset_id = ?, pinned = ?, in_deck = ?, deck_order = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          patch.kind ?? existing.kind,
+          (patch.title ?? existing.title).trim() || '未命名卡片',
+          JSON.stringify(patch.tags ?? existing.tags),
+          JSON.stringify(nextData),
+          patch.notesMarkdown !== undefined ? patch.notesMarkdown : existing.notesMarkdown,
+          nextAssetId,
+          nextPinned ? 1 : 0,
+          nextInDeck ? 1 : 0,
+          nextDeckOrder,
+          now,
+          id,
+        );
+
+      this.syncCardAssets(id, extractCardAssetIds({ assetId: nextAssetId, data: nextData }));
+    });
 
     return this.getById(id);
+  }
+
+  getAssetIds(cardId: string): string[] {
+    const rows = this.db
+      .prepare('SELECT asset_id FROM card_assets WHERE card_id = ? ORDER BY asset_id ASC')
+      .all(cardId) as Array<{ asset_id: string }>;
+    return rows.map((r) => r.asset_id);
   }
 
   promoteToLibrary(id: string): CardRecord | null {
@@ -213,6 +232,37 @@ export class CardsRepo {
   delete(id: string): boolean {
     const res = this.db.prepare('DELETE FROM cards WHERE id = ?').run(id);
     return Number(res.changes) > 0;
+  }
+
+  private syncCardAssets(cardId: string, assetIds: readonly string[]): void {
+    this.db.prepare('DELETE FROM card_assets WHERE card_id = ?').run(cardId);
+    if (assetIds.length === 0) return;
+
+    // 僅寫入目前存在於 assets 表的關聯，避免已刪資產殘留於自由版型 data_json 時觸發外鍵錯誤
+    const insertStmt = this.db.prepare(
+      `INSERT OR IGNORE INTO card_assets (card_id, asset_id)
+       SELECT ?, id FROM assets WHERE id = ?`,
+    );
+    for (const assetId of assetIds) {
+      insertStmt.run(cardId, assetId);
+    }
+  }
+
+  private withSavepoint<T>(name: string, fn: () => T): T {
+    this.db.exec(`SAVEPOINT ${name};`);
+    try {
+      const result = fn();
+      this.db.exec(`RELEASE SAVEPOINT ${name};`);
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec(`ROLLBACK TO SAVEPOINT ${name};`);
+        this.db.exec(`RELEASE SAVEPOINT ${name};`);
+      } catch {
+        // ignore secondary rollback failure
+      }
+      throw err;
+    }
   }
 
   private nextDeckOrder(): number {

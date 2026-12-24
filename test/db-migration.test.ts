@@ -289,7 +289,7 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
     try {
       assert.equal(getDatabaseVersion(ctx.db), CURRENT_SCHEMA_VERSION);
 
-      // 驗證新增欄位與索引存在
+      // 驗證新增欄位、索引與 v2 card_assets 回填
       const upgradedCols = ctx.db.prepare('PRAGMA table_info(cards)').all() as Array<{ name: string }>;
       assert.equal(
         upgradedCols.some((c) => c.name === 'pinned'),
@@ -300,6 +300,9 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
         indexes.some((i) => i.name === 'idx_cards_pinned'),
         true,
       );
+      assert.deepEqual(ctx.cardsRepo.getAssetIds('card-v010-poster'), [posixImg.id]);
+      assert.deepEqual(ctx.cardsRepo.getAssetIds('card-v010-memo'), [winImg.id]);
+      assert.deepEqual(ctx.cardsRepo.getAssetIds('card-v010-excerpt'), []);
 
       // 驗證既有資料 100% 保留
       const cards = ctx.cardsRepo.list();
@@ -351,7 +354,8 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
         templateId: 'gallery-poster',
         data: poster.data,
         device: clara2e,
-        assetPath: resolvedPosix.path,
+        assetFilePath: resolvedPosix.path,
+        assetCacheKey: posixImg.id,
         useCache: false,
       });
       assert.equal(renderedPoster.meta.pages, 1);
@@ -461,22 +465,96 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
     }
   });
 
-  it('rolls back failed migrations atomically, blocks downgrades, and prunes backups to maxBackups', () => {
+  it('upgrades a v1 database to v2 with backup and backfills card_assets for single-image and freeform cards', async () => {
     const tmpHome = makeTmpDir();
     const paths = resolveAppPaths(tmpHome);
 
-    // 建立 v1 資料庫並寫入資料
-    const db1 = openDatabase(paths.dbPath, { backupDir: paths.dbBackupsDir });
-    const repo1 = new CardsRepo(db1);
+    const imgA = await createSamplePng(40, 40, 40);
+    const imgB = await createSamplePng(200, 200, 200);
+    writeFileSync(join(paths.assetsDir, `${imgA.id}.png`), imgA.buf);
+    writeFileSync(join(paths.assetsDir, `${imgB.id}.png`), imgB.buf);
+
+    // 僅執行 v1 遷移建立舊版 v1 資料庫
+    const v1Db = openDatabase(paths.dbPath, {
+      backupDir: paths.dbBackupsDir,
+      migrations: MIGRATIONS.filter((m) => m.version <= 1),
+    });
+    assert.equal(getDatabaseVersion(v1Db), 1);
+
+    const ts = '2026-06-01T00:00:00.000Z';
+    const insertAsset = v1Db.prepare(
+      `INSERT INTO assets (id, filename, mime_type, width, height, size_bytes, storage_path, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertAsset.run(imgA.id, 'a.png', 'image/png', 120, 160, imgA.buf.length, join(paths.assetsDir, `${imgA.id}.png`), ts);
+    insertAsset.run(imgB.id, 'b.png', 'image/png', 120, 160, imgB.buf.length, join(paths.assetsDir, `${imgB.id}.png`), ts);
+
+    const insertCard = v1Db.prepare(
+      `INSERT INTO cards (id, kind, template_id, title, data_json, asset_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertCard.run('v1-poster', 'library', 'gallery-poster', 'v1 單圖海報', '{}', imgA.id, ts, ts);
+    insertCard.run(
+      'v1-freeform',
+      'library',
+      'freeform',
+      'v1 自由版型多圖',
+      JSON.stringify({
+        schemaVersion: 1,
+        page: { frame: 'none', margin: 'normal', verticalAlign: 'top' },
+        blocks: [
+          { id: 'img-1', type: 'image', assetId: imgA.id, widthPct: 80, aspect: '4:3' },
+          { id: 'img-2', type: 'image', assetId: imgB.id, widthPct: 60, aspect: '1:1' },
+          { id: 'img-gone', type: 'image', assetId: 'deleted-asset-id', widthPct: 60, aspect: '1:1' },
+        ],
+      }),
+      null,
+      ts,
+      ts,
+    );
+    v1Db.close();
+
+    // 以新版（v2）開啟：應自動建立 v1 備份並無損回填 card_assets（略過不存在的 deleted-asset-id）
+    const upgraded = openDatabase(paths.dbPath, { backupDir: paths.dbBackupsDir });
+    try {
+      assert.equal(getDatabaseVersion(upgraded), CURRENT_SCHEMA_VERSION);
+      const backups = listDatabaseBackups(paths.dbBackupsDir);
+      assert.equal(backups.length, 1);
+      assert.equal(backups[0].version, 1);
+
+      const cardsRepo = new CardsRepo(upgraded);
+      const assetsRepo = new AssetsRepo(upgraded, paths.assetsDir);
+
+      assert.deepEqual(cardsRepo.getAssetIds('v1-poster'), [imgA.id]);
+      assert.deepEqual(cardsRepo.getAssetIds('v1-freeform').sort(), [imgA.id, imgB.id].sort());
+
+      const refsA = assetsRepo.getReferencingCards(imgA.id).map((c) => c.id).sort();
+      assert.deepEqual(refsA, ['v1-freeform', 'v1-poster']);
+
+      const refsB = assetsRepo.getReferencingCards(imgB.id).map((c) => c.id);
+      assert.deepEqual(refsB, ['v1-freeform']);
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  it('rolls back failed migrations atomically, blocks downgrades, and prunes backups to maxBackups', () => {
+    const tmpHome = makeTmpDir();
+    const paths = resolveAppPaths(tmpHome);
+    const nextVersion = CURRENT_SCHEMA_VERSION + 1;
+
+    // 建立目前版本資料庫並寫入資料
+    const dbCurrent = openDatabase(paths.dbPath, { backupDir: paths.dbBackupsDir });
+    const repo1 = new CardsRepo(dbCurrent);
     repo1.create({
       kind: 'library',
       templateId: 'focus-card',
-      title: 'v1 測試卡',
+      title: '目前版本測試卡',
       data: { dateLabel: '2026.12.24' },
     });
-    db1.close();
+    dbCurrent.close();
 
-    // 1. 模擬失敗的 v2 遷移：中途建立資料表後拋錯，應完整 rollback 且保留 v1 備份
+    // 1. 模擬失敗的下一版遷移：中途建立資料表後拋錯，應完整 rollback 且保留升級前備份
     assert.throws(
       () =>
         openDatabase(paths.dbPath, {
@@ -484,8 +562,8 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
           migrations: [
             ...MIGRATIONS,
             {
-              version: 2,
-              name: 'broken_v2',
+              version: nextVersion,
+              name: `broken_v${nextVersion}`,
               up(db) {
                 db.exec('CREATE TABLE should_not_exist (id TEXT PRIMARY KEY);');
                 throw new Error('simulated migration crash');
@@ -498,24 +576,24 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
 
     const afterRollback = openDatabase(paths.dbPath, { backupDir: paths.dbBackupsDir });
     try {
-      assert.equal(getDatabaseVersion(afterRollback), 1);
+      assert.equal(getDatabaseVersion(afterRollback), CURRENT_SCHEMA_VERSION);
       const tableCheck = afterRollback
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'should_not_exist'")
         .get();
       assert.equal(tableCheck, undefined);
       assert.equal(listDatabaseBackups(paths.dbBackupsDir).length, 1);
-      assert.equal(listDatabaseBackups(paths.dbBackupsDir)[0].version, 1);
+      assert.equal(listDatabaseBackups(paths.dbBackupsDir)[0].version, CURRENT_SCHEMA_VERSION);
     } finally {
       afterRollback.close();
     }
 
-    // 2. 成功升級至 v2 後，較舊版本（僅支援 v1）開啟應拒絕並報錯
-    const db2 = openDatabase(paths.dbPath, {
+    // 2. 成功升級至下一版後，較舊版本開啟應拒絕並報錯
+    const dbNext = openDatabase(paths.dbPath, {
       backupDir: paths.dbBackupsDir,
       migrations: [
         ...MIGRATIONS,
         {
-          version: 2,
+          version: nextVersion,
           name: 'add_future_table',
           up(db) {
             db.exec('CREATE TABLE future_meta (key TEXT PRIMARY KEY, val TEXT NOT NULL);');
@@ -524,11 +602,11 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
       ],
     });
     try {
-      assert.equal(getDatabaseVersion(db2), 2);
+      assert.equal(getDatabaseVersion(dbNext), nextVersion);
 
       // 3. 驗證 maxBackups 保留上限（連續備份 5 次、maxBackups = 3，應僅保留最新 3 份）
       for (let i = 0; i < 5; i++) {
-        const info = backupDatabase(db2, paths.dbPath, {
+        const info = backupDatabase(dbNext, paths.dbPath, {
           backupDir: paths.dbBackupsDir,
           maxBackups: 3,
         });
@@ -538,10 +616,10 @@ describe('SQLite Versioned Migration, Backup & Asset Path Portability', () => {
       const remaining = listDatabaseBackups(paths.dbBackupsDir);
       assert.equal(remaining.length, 3);
       for (const item of remaining) {
-        assert.equal(item.version, 2);
+        assert.equal(item.version, nextVersion);
       }
     } finally {
-      db2.close();
+      dbNext.close();
     }
 
     assert.throws(

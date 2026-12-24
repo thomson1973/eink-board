@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { extractCardAssetIds } from '../../shared/card-assets.js';
 
 export interface DbMigration {
   version: number;
@@ -122,6 +123,52 @@ export const MIGRATIONS: readonly DbMigration[] = [
         db.exec('ALTER TABLE cards ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;');
       }
       db.exec('CREATE INDEX IF NOT EXISTS idx_cards_pinned ON cards(pinned, updated_at DESC);');
+    },
+  },
+  {
+    version: 2,
+    name: 'add_card_assets_table',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS card_assets (
+          card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+          asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+          PRIMARY KEY (card_id, asset_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_card_assets_asset ON card_assets(asset_id);
+      `);
+
+      // 回填既有卡片的單圖（cards.asset_id）與自由版型多圖積木（data_json.blocks）關聯
+      const rows = db.prepare('SELECT id, asset_id, data_json FROM cards').all() as Array<{
+        id: string;
+        asset_id: string | null;
+        data_json: string;
+      }>;
+      const linkStmt = db.prepare(
+        `INSERT OR IGNORE INTO card_assets (card_id, asset_id)
+         SELECT ?, id FROM assets WHERE id = ?`,
+      );
+
+      for (const row of rows) {
+        let parsedData: Record<string, unknown> | null = null;
+        try {
+          const parsed = JSON.parse(row.data_json || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            parsedData = parsed as Record<string, unknown>;
+          }
+        } catch {
+          parsedData = null;
+        }
+
+        const assetIds = extractCardAssetIds({
+          assetId: row.asset_id,
+          data: parsedData,
+        });
+        for (const assetId of assetIds) {
+          linkStmt.run(row.id, assetId);
+        }
+      }
     },
   },
 ];

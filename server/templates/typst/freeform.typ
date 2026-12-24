@@ -508,6 +508,61 @@
   ]
 }
 
+#let render-image-block(blk) = {
+  let resolved = blk.at("resolved", default: none)
+  let status = if resolved != none { resolved.at("status", default: "empty") } else { "empty" }
+  if status == "empty" {
+    return none
+  }
+
+  let ha = to-h-align(blk.at("align", default: "center"))
+  let w-in = if resolved != none and resolved.at("widthPx", default: 0) > 0 {
+    px-to-in(resolved.widthPx, device.ppi)
+  } else {
+    100%
+  }
+  let h-in = if resolved != none and resolved.at("heightPx", default: 0) > 0 {
+    px-to-in(resolved.heightPx, device.ppi)
+  } else {
+    64pt * s
+  }
+  let caption = blk.at("caption", default: "").trim()
+
+  block(width: 100%, below: 0pt)[
+    #align(ha)[
+      #if status == "ready" and resolved.at("imagePath", default: none) != none [
+        #block(width: w-in, below: 0pt)[
+          #image(resolved.imagePath, width: w-in, height: h-in, fit: "cover")
+          #if caption != "" [
+            #v(3.5pt * s)
+            #align(ha)[
+              #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
+            ]
+          ]
+        ]
+      ] else [
+        // 圖片資產已遭刪除：優雅降級為極簡虛線佔位框，不中斷整張卡片渲染
+        #let box-h = calc.max(42pt * s, calc.min(h-in, 84pt * s))
+        #block(
+          width: w-in,
+          height: box-h,
+          below: 0pt,
+          stroke: (paint: ink-muted, thickness: 0.55pt * sw, dash: (2.5pt * s, 2.5pt * s)),
+          inset: (x: 8pt * s, y: 6pt * s),
+        )[
+          #align(center + horizon)[
+            #text(font: mono-fonts, size: 6.0pt * ts, weight: "bold", tracking: 0.12em, fill: ink-muted)[
+              IMAGE REMOVED
+            ]\
+            #v(2pt * s)
+            #text(font: serif-fonts, size: 7.2pt * ts, fill: ink-secondary)[圖片已移除]
+          ]
+        ]
+      ]
+    ]
+  ]
+}
+
 #let render-unknown-block(blk) = {
   block(
     width: 100%,
@@ -531,6 +586,10 @@
     blk.items.any(it => it.text.trim() != "")
   } else if blk.type == "datetime" {
     blk.isoDate.trim() != ""
+  } else if blk.type == "image" {
+    let resolved = blk.at("resolved", default: none)
+    let status = if resolved != none { resolved.at("status", default: "empty") } else { "empty" }
+    status != "empty"
   } else {
     true
   }
@@ -571,6 +630,8 @@
     render-list-block(blk)
   } else if blk.type == "datetime" {
     render-datetime-block(blk)
+  } else if blk.type == "image" {
+    render-image-block(blk)
   } else {
     render-unknown-block(blk)
   }

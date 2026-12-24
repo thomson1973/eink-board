@@ -121,6 +121,7 @@ export function App() {
   const [connectedDevice, setConnectedDevice] = useState<ConnectedKoboDevice | null>(null);
   const [selectedDeviceId, setSelectedDeviceIdState] = useState<string>(initialBoot.selectedDeviceId);
   const [fontStatus, setFontStatus] = useState<FontPackStatus | null>(null);
+  const [assetRevision, setAssetRevision] = useState(0);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
@@ -288,6 +289,7 @@ export function App() {
 
         setCards(loadedCards);
         setAssets(loadedAssets);
+        setAssetRevision((v) => v + 1);
         setReadingNotes(loadedNotes.notes);
         setReadingBooks(loadedNotes.books);
 
@@ -356,6 +358,7 @@ export function App() {
         setDevices(devs);
         setCards(loadedCards);
         setAssets(loadedAssets);
+        setAssetRevision((v) => v + 1);
         setReadingNotes(loadedNotes.notes);
         setReadingBooks(loadedNotes.books);
         setConnectedDevice(devStatus.device);
@@ -477,6 +480,7 @@ export function App() {
         t: selectedCard.templateId,
         d: effectiveDeviceId,
         a: selectedCard.assetId,
+        ar: assetRevision,
         data: selectedCard.data,
         fm: fontStatus?.mode,
       })
@@ -638,17 +642,15 @@ export function App() {
         };
       }
       const res = await deleteAsset(asset.id);
-      const clearedSet = new Set(res.clearedCardIds);
       setAssets((prev) => prev.filter((a) => a.id !== asset.id));
+      setAssetRevision((v) => v + 1);
       setCards((prev) =>
-        prev.map((c) =>
-          c.assetId === asset.id || clearedSet.has(c.id) ? { ...c, assetId: null } : c,
-        ),
+        prev.map((c) => (c.assetId === asset.id ? { ...c, assetId: null } : c)),
       );
       if (res.clearedCardIds.length > 0) {
         showToast(
           'ok',
-          `已刪除圖片「${asset.filename}」，並將 ${res.clearedCardIds.length} 張引用卡片恢復為模板預設圖`,
+          `已刪除圖片「${asset.filename}」，並更新 ${res.clearedCardIds.length} 張引用卡片`,
         );
       } else {
         showToast('ok', `已刪除圖片「${asset.filename}」`);

@@ -27,6 +27,14 @@ export function createAssetsRoute(ctx: AppContext): Hono {
     return c.json({ asset }, 201);
   });
 
+  app.get('/:id/references', (c) => {
+    const id = c.req.param('id');
+    const asset = ctx.assetsRepo.getById(id);
+    if (!asset) return c.json({ error: '找不到圖片資產' }, 404);
+    const cards = ctx.assetsRepo.getReferencingCards(id);
+    return c.json({ assetId: id, cards });
+  });
+
   app.get('/:id', (c) => {
     const info = ctx.assetsRepo.getStoragePath(c.req.param('id'));
     if (!info) return c.json({ error: '找不到圖片資產' }, 404);
@@ -46,7 +54,7 @@ export function createAssetsRoute(ctx: AppContext): Hono {
     if (!result.deleted) {
       return c.json({ error: '找不到圖片資產' }, 404);
     }
-    ctx.renderEngine.clearCache();
+    ctx.renderEngine.invalidateAsset(id);
     return c.json({ ok: true, id, clearedCardIds: result.clearedCardIds });
   });
 

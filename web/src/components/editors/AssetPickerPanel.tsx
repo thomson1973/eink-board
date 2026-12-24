@@ -1,5 +1,6 @@
 import { AlertTriangle, ImagePlus, Trash2, Upload, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { extractCardAssetIds } from '../../../../shared/card-assets';
 import type {
   AssetRecord,
   CardRecord,
@@ -38,7 +39,7 @@ export interface AssetPickerPanelProps {
 }
 
 function defaultGetReferencingCards(asset: AssetRecord, cards: CardRecord[]): CardRecord[] {
-  return cards.filter((c) => c.assetId === asset.id);
+  return cards.filter((c) => extractCardAssetIds(c).includes(asset.id));
 }
 
 export function AssetPickerPanel({

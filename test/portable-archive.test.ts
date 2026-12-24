@@ -8,7 +8,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import sharp from 'sharp';
 import { createApp } from '../server/app.js';
 import { createAppContext, type AppContext } from '../server/context.js';
-import { listDatabaseBackups, openDatabase } from '../server/db/database.js';
+import { CURRENT_SCHEMA_VERSION, listDatabaseBackups, openDatabase } from '../server/db/database.js';
 import {
   ArchiveValidationError,
   exportPortableArchive,
@@ -144,7 +144,7 @@ describe('M2-3 Portable Archive (Export / Preview / Import / API / CLI)', () => 
 
       assert.match(exported.filename, /^eink-board-backup-\d{8}-\d{6}\.zip$/);
       assert.equal(exported.manifest.formatVersion, 1);
-      assert.equal(exported.manifest.schemaVersion, 1);
+      assert.equal(exported.manifest.schemaVersion, CURRENT_SCHEMA_VERSION);
       assert.equal(exported.manifest.counts.cards, 3);
       assert.equal(exported.manifest.counts.readingNotes, 2);
       assert.equal(exported.manifest.counts.assets, 2);

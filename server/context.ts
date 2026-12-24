@@ -48,7 +48,9 @@ export async function createAppContext(opts: CreateAppContextOptions = {}): Prom
   }
 
   const fontManager = new FontManager(paths.fontsDir);
-  const renderEngine = new RenderEngine(fontManager);
+  const renderEngine = new RenderEngine(fontManager, {
+    resolveAssetPath: (assetId) => assetsRepo.getStoragePath(assetId)?.path ?? null,
+  });
   const koboSync = new KoboSyncService({
     volumesRoot: opts.volumesRoot,
     backupRoot: paths.backupsDir,

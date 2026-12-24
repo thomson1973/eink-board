@@ -14,6 +14,9 @@ import {
   type FreeformBlock,
   type FreeformCardData,
   type FreeformDateTimeBlock,
+  type FreeformImageAspect,
+  type FreeformImageBlock,
+  type FreeformImageWidth,
   type ImageCropPosition,
   type ImageDitherStyle,
   type TemplateId,
@@ -22,6 +25,10 @@ import {
 import { BUNDLED_ASSETS_DIR, TYPST_TEMPLATES_DIR } from '../config/paths.js';
 
 export interface ImageSlotComputation {
+  /** 槽位識別鍵（單圖模板預設 'primary'；多圖模板如 freeform 為積木 id） */
+  slotId?: string;
+  /** 此槽位指定的資產 ID（多圖模板使用；單圖模板為 undefined，由請求頂層 assetId 提供） */
+  assetId?: string | null;
   widthPx: number;
   heightPx: number;
   virtualPath: string;
@@ -32,7 +39,18 @@ export interface ImageSlotComputation {
   contrast: number;
   whiteClip: number;
   sharpen: boolean;
-  defaultBundledPath: string;
+  defaultBundledPath: string | null;
+  /** 若指定 assetId 但找不到資產時，允許優雅降級為 missing 狀態而非中斷渲染 */
+  allowMissing?: boolean;
+}
+
+export type ResolvedImageSlotStatus = 'ready' | 'empty' | 'missing';
+
+export interface ResolvedImageSlot extends ImageSlotComputation {
+  slotId: string;
+  status: ResolvedImageSlotStatus;
+  resolvedVirtualPath: string | null;
+  ditherCached: boolean;
 }
 
 export interface TemplatePlugin {
@@ -41,11 +59,15 @@ export interface TemplatePlugin {
   schema: z.ZodTypeAny;
   emptyTitle: string;
   createEmptyData: () => Record<string, unknown>;
+  /** 單圖槽位（既有單圖模板向後相容介面） */
   computeImageSlot?: (device: DeviceSpec, parsedData: Record<string, unknown>) => ImageSlotComputation;
+  /** 多圖槽位（支援單卡同時渲染 0..N 張圖片與缺圖佔位降級） */
+  computeImageSlots?: (device: DeviceSpec, parsedData: Record<string, unknown>) => ImageSlotComputation[];
   buildTypstInput: (
     device: DeviceSpec,
     parsedData: Record<string, unknown>,
-    imageSlot?: ImageSlotComputation,
+    imageSlot?: ResolvedImageSlot,
+    imageSlots?: ResolvedImageSlot[],
   ) => Record<string, unknown>;
 }
 
@@ -276,6 +298,75 @@ const freeformDateTimeBlockSchema = z.object({
   align: freeformAlignSchema,
 });
 
+const freeformImageBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('image'),
+  assetId: z
+    .preprocess(
+      (v) => (typeof v === 'string' && v.trim().length > 0 ? v.trim() : null),
+      z.string().nullable(),
+    )
+    .catch(null),
+  widthPct: z
+    .preprocess(
+      (v) => (typeof v === 'string' ? Number(v) : v),
+      z.union([z.literal(40), z.literal(60), z.literal(80), z.literal(100)]),
+    )
+    .catch(80),
+  aspect: z.enum(['1:1', '4:3', '16:9', '3:4']).catch('4:3'),
+  align: z.enum(['left', 'center', 'right']).catch('center'),
+  imageStyle: z.enum(['atkinson', 'grayscale-16']).catch('atkinson'),
+  cropPosition: z.enum(['attention', 'centre', 'entropy']).catch('attention'),
+  contrast: z.coerce
+    .number()
+    .finite()
+    .transform((n) => Math.max(0.7, Math.min(1.5, Math.round(n * 100) / 100)))
+    .catch(1.06),
+  whiteClipEnabled: z.boolean().catch(false),
+  whiteClip: z.coerce
+    .number()
+    .finite()
+    .transform((n) => Math.max(200, Math.min(255, Math.round(n))))
+    .catch(248),
+  dotScale: z
+    .preprocess(
+      (v) => (typeof v === 'string' ? Number(v) : v),
+      z.union([z.literal(1), z.literal(2)]),
+    )
+    .catch(1),
+  normalize: z.boolean().catch(false),
+  caption: z.string().catch(''),
+});
+
+const FREEFORM_IMAGE_ASPECT_RATIO: Record<FreeformImageAspect, number> = {
+  '1:1': 1,
+  '4:3': 3 / 4,
+  '16:9': 9 / 16,
+  '3:4': 4 / 3,
+};
+
+function computeFreeformImageSlotPx(
+  device: DeviceSpec,
+  page: FreeformCardData['page'],
+  widthPct: FreeformImageWidth,
+  aspect: FreeformImageAspect,
+): { widthPx: number; heightPx: number } {
+  const layoutScale = Math.max(0.85, device.width / device.ppi / (1072 / 300));
+  const pageWidthPt = (device.width / device.ppi) * 72;
+  const baseMarginPt =
+    page.margin === 'compact'
+      ? (page.frame === 'none' ? 14 : 19) * layoutScale
+      : page.margin === 'generous'
+        ? 34 * layoutScale
+        : 24 * layoutScale;
+  const contentWidthPt = Math.max(72, pageWidthPt - baseMarginPt * 2);
+  const slotWidthPt = contentWidthPt * (widthPct / 100);
+  const widthPx = Math.max(64, Math.round((slotWidthPt / 72) * device.ppi));
+  const ratio = FREEFORM_IMAGE_ASPECT_RATIO[aspect] ?? 3 / 4;
+  const heightPx = Math.max(64, Math.round(widthPx * ratio));
+  return { widthPx, heightPx };
+}
+
 function parseFreeformBlock(raw: unknown, index: number): FreeformBlock | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
@@ -296,6 +387,8 @@ function parseFreeformBlock(raw: unknown, index: number): FreeformBlock | null {
       return freeformListBlockSchema.parse(candidate);
     case 'datetime':
       return freeformDateTimeBlockSchema.parse(candidate);
+    case 'image':
+      return freeformImageBlockSchema.parse(candidate);
     default:
       // 保留未知積木原始欄位以實現跨版本向後相容與安全降級
       return candidate;
@@ -854,14 +947,74 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
         ],
       },
     },
-    buildTypstInput(device, parsedData) {
+    computeImageSlots(device, parsedData) {
       const typed = parsedData as unknown as FreeformCardData;
+      const slots: ImageSlotComputation[] = [];
+      let slotIdx = 0;
+
+      for (const blk of typed.blocks ?? []) {
+        if (blk.type !== 'image') continue;
+        const img = blk as FreeformImageBlock;
+        const { widthPx, heightPx } = computeFreeformImageSlotPx(
+          device,
+          typed.page,
+          img.widthPct,
+          img.aspect,
+        );
+        const whiteClip = img.whiteClipEnabled ? img.whiteClip : 256;
+        slots.push({
+          slotId: `${img.id}#${slotIdx}`,
+          assetId: img.assetId,
+          widthPx,
+          heightPx,
+          virtualPath: `/__shadow/freeform-img-${slotIdx}.png`,
+          mode: img.imageStyle,
+          position: img.cropPosition,
+          dotScale: img.dotScale === 2 ? 2 : 1,
+          normalize: img.normalize === true,
+          contrast: img.contrast,
+          whiteClip,
+          sharpen: true,
+          defaultBundledPath: null,
+          allowMissing: true,
+        });
+        slotIdx += 1;
+      }
+
+      return slots;
+    },
+    buildTypstInput(device, parsedData, _primarySlot, resolvedSlots) {
+      const typed = parsedData as unknown as FreeformCardData;
+      const slotsById = new Map((resolvedSlots ?? []).map((slot) => [slot.slotId, slot]));
+      let imgIdx = 0;
+
       const enrichedBlocks = (typed.blocks ?? []).map((blk) => {
         if (blk.type === 'datetime') {
           const dt = blk as FreeformDateTimeBlock;
           return {
             ...dt,
             resolved: formatFreeformDateTime(dt.isoDate, dt.display),
+          };
+        }
+        if (blk.type === 'image') {
+          const img = blk as FreeformImageBlock;
+          const slotKey = `${img.id}#${imgIdx}`;
+          imgIdx += 1;
+          const slot = slotsById.get(slotKey);
+          const fallbackSize = computeFreeformImageSlotPx(
+            device,
+            typed.page,
+            img.widthPct,
+            img.aspect,
+          );
+          return {
+            ...img,
+            resolved: {
+              status: slot?.status ?? (img.assetId ? 'missing' : 'empty'),
+              imagePath: slot?.resolvedVirtualPath ?? null,
+              widthPx: slot?.widthPx ?? fallbackSize.widthPx,
+              heightPx: slot?.heightPx ?? fallbackSize.heightPx,
+            },
           };
         }
         return blk;

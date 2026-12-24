@@ -128,8 +128,17 @@ export class AssetsRepo {
 
   getReferencingCards(id: string): Array<{ id: string; title: string }> {
     return this.db
-      .prepare('SELECT id, title FROM cards WHERE asset_id = ? ORDER BY updated_at DESC')
-      .all(id) as Array<{ id: string; title: string }>;
+      .prepare(
+        `SELECT c.id, c.title
+         FROM cards c
+         WHERE c.asset_id = ?
+            OR EXISTS (
+              SELECT 1 FROM card_assets ca
+              WHERE ca.card_id = c.id AND ca.asset_id = ?
+            )
+         ORDER BY c.updated_at DESC`,
+      )
+      .all(id, id) as Array<{ id: string; title: string }>;
   }
 
   delete(id: string): { deleted: boolean; clearedCardIds: string[] } {
@@ -141,14 +150,25 @@ export class AssetsRepo {
     const referencing = this.getReferencingCards(id);
     const clearedCardIds = referencing.map((c) => c.id);
 
-    if (clearedCardIds.length > 0) {
+    this.db.exec('SAVEPOINT sp_asset_delete;');
+    try {
       const now = new Date().toISOString();
       this.db
         .prepare('UPDATE cards SET asset_id = NULL, updated_at = ? WHERE asset_id = ?')
         .run(now, id);
-    }
 
-    this.db.prepare('DELETE FROM assets WHERE id = ?').run(id);
+      // card_assets 亦具 ON DELETE CASCADE，刪除 assets 主紀錄時會自動清除所有關聯列
+      this.db.prepare('DELETE FROM assets WHERE id = ?').run(id);
+      this.db.exec('RELEASE SAVEPOINT sp_asset_delete;');
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK TO SAVEPOINT sp_asset_delete;');
+        this.db.exec('RELEASE SAVEPOINT sp_asset_delete;');
+      } catch {
+        // ignore secondary rollback failure
+      }
+      throw err;
+    }
 
     // 僅刪除位於本機 assetsDir 內的資產實體檔，避免誤刪外部路徑
     const resolvedAssetsDir = resolve(this.assetsDir);

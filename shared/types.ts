@@ -31,6 +31,8 @@ export type FreeformDateTimeDisplay =
   | 'inline-date'
   | 'date-weekday'
   | 'datetime';
+export type FreeformImageWidth = 40 | 60 | 80 | 100;
+export type FreeformImageAspect = '1:1' | '4:3' | '16:9' | '3:4';
 
 export interface FreeformBarConfig {
   enabled: boolean;
@@ -98,6 +100,23 @@ export interface FreeformDateTimeBlock {
   align: FreeformAlign;
 }
 
+export interface FreeformImageBlock {
+  id: string;
+  type: 'image';
+  assetId: string | null;
+  widthPct: FreeformImageWidth;
+  aspect: FreeformImageAspect;
+  align: FreeformAlign;
+  imageStyle: ImageDitherStyle;
+  cropPosition: ImageCropPosition;
+  contrast: number;
+  whiteClipEnabled: boolean;
+  whiteClip: number;
+  dotScale?: 1 | 2;
+  normalize?: boolean;
+  caption?: string;
+}
+
 export interface FreeformUnknownBlock {
   id: string;
   type: string;
@@ -113,7 +132,7 @@ export type FreeformKnownBlock =
 
 export type FreeformKnownBlockType = FreeformKnownBlock['type'];
 
-export type FreeformBlock = FreeformKnownBlock | FreeformUnknownBlock;
+export type FreeformBlock = FreeformKnownBlock | FreeformImageBlock | FreeformUnknownBlock;
 
 export interface FreeformCardData {
   schemaVersion: number;

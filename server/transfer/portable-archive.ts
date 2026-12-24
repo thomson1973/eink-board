@@ -4,6 +4,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import sharp, { type Metadata as SharpMetadata } from 'sharp';
 import { z } from 'zod';
+import { extractCardAssetIds, remapCardDataAssetIds } from '../../shared/card-assets.js';
 import type {
   AppSettingsPatch,
   ArchiveCardConflictItem,
@@ -958,42 +959,46 @@ function buildImportPlan(
     seenArchiveCardIds.add(card.id);
     cardSummary.total += 1;
 
+    const remappedData = remapCardDataAssetIds(card.data, assetIdMap);
+    const normalizedCard: ExportedCard =
+      remappedData === card.data ? card : { ...card, data: remappedData };
+
     let resolvedAssetId: string | null = null;
-    if (card.assetId) {
-      const mapped = assetIdMap.get(card.assetId) ?? card.assetId;
+    if (normalizedCard.assetId) {
+      const mapped = assetIdMap.get(normalizedCard.assetId) ?? normalizedCard.assetId;
       if (availableAssetIds.has(mapped)) {
         resolvedAssetId = mapped;
       } else {
-        warnings.push(`卡片「${card.title}」引用的圖片資產（${card.assetId}）不存在，將清除該圖片關聯。`);
+        warnings.push(`卡片「${normalizedCard.title}」引用的圖片資產（${normalizedCard.assetId}）不存在，將清除該圖片關聯。`);
       }
     }
 
     let resolvedSourceNoteId: string | null = null;
-    if (card.sourceNoteId) {
-      const mapped = noteIdMap.get(card.sourceNoteId) ?? card.sourceNoteId;
+    if (normalizedCard.sourceNoteId) {
+      const mapped = noteIdMap.get(normalizedCard.sourceNoteId) ?? normalizedCard.sourceNoteId;
       if (availableNoteIds.has(mapped)) {
         resolvedSourceNoteId = mapped;
       } else {
-        warnings.push(`卡片「${card.title}」引用的來源書摘（${card.sourceNoteId}）不存在，將清除該書摘關聯。`);
+        warnings.push(`卡片「${normalizedCard.title}」引用的來源書摘（${normalizedCard.sourceNoteId}）不存在，將清除該書摘關聯。`);
       }
     }
 
     if (options.mode === 'replace') {
-      cardPlans.push({ action: 'create', card, resolvedAssetId, resolvedSourceNoteId });
+      cardPlans.push({ action: 'create', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
       cardSummary.create += 1;
       continue;
     }
 
-    const existing = existingCardsById.get(card.id);
+    const existing = existingCardsById.get(normalizedCard.id);
     if (!existing) {
-      cardPlans.push({ action: 'create', card, resolvedAssetId, resolvedSourceNoteId });
+      cardPlans.push({ action: 'create', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
       cardSummary.create += 1;
       continue;
     }
 
     // 內容完全一致時直接略過（確保重複合併匯入 100% 冪等，即使衝突策略為 duplicate）
-    if (isSameCard(card, resolvedAssetId, resolvedSourceNoteId, existing)) {
-      cardPlans.push({ action: 'skip', card, resolvedAssetId, resolvedSourceNoteId });
+    if (isSameCard(normalizedCard, resolvedAssetId, resolvedSourceNoteId, existing)) {
+      cardPlans.push({ action: 'skip', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
       cardSummary.skip += 1;
       continue;
     }
@@ -1001,26 +1006,26 @@ function buildImportPlan(
     cardSummary.conflict += 1;
 
     if (options.cardConflict === 'skip') {
-      cardPlans.push({ action: 'skip', card, resolvedAssetId, resolvedSourceNoteId });
+      cardPlans.push({ action: 'skip', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
       cardSummary.skip += 1;
       cardConflicts.push({
-        id: card.id,
-        title: card.title,
-        templateId: card.templateId,
-        incomingUpdatedAt: card.updatedAt,
+        id: normalizedCard.id,
+        title: normalizedCard.title,
+        templateId: normalizedCard.templateId,
+        incomingUpdatedAt: normalizedCard.updatedAt,
         existingTitle: existing.title,
         existingUpdatedAt: existing.updated_at,
         resolution: 'skip',
         reason: '依策略略過衝突卡片，保留本機版本',
       });
     } else if (options.cardConflict === 'duplicate') {
-      cardPlans.push({ action: 'duplicate', card, resolvedAssetId, resolvedSourceNoteId });
+      cardPlans.push({ action: 'duplicate', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
       cardSummary.duplicate += 1;
       cardConflicts.push({
-        id: card.id,
-        title: card.title,
-        templateId: card.templateId,
-        incomingUpdatedAt: card.updatedAt,
+        id: normalizedCard.id,
+        title: normalizedCard.title,
+        templateId: normalizedCard.templateId,
+        incomingUpdatedAt: normalizedCard.updatedAt,
         existingTitle: existing.title,
         existingUpdatedAt: existing.updated_at,
         resolution: 'duplicate',
@@ -1028,27 +1033,27 @@ function buildImportPlan(
       });
     } else {
       // keep-newer
-      if (compareIsoTime(card.updatedAt, existing.updated_at) > 0) {
-        cardPlans.push({ action: 'update', card, resolvedAssetId, resolvedSourceNoteId });
+      if (compareIsoTime(normalizedCard.updatedAt, existing.updated_at) > 0) {
+        cardPlans.push({ action: 'update', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
         cardSummary.update += 1;
         cardConflicts.push({
-          id: card.id,
-          title: card.title,
-          templateId: card.templateId,
-          incomingUpdatedAt: card.updatedAt,
+          id: normalizedCard.id,
+          title: normalizedCard.title,
+          templateId: normalizedCard.templateId,
+          incomingUpdatedAt: normalizedCard.updatedAt,
           existingTitle: existing.title,
           existingUpdatedAt: existing.updated_at,
           resolution: 'update',
           reason: '封存檔版本較新，將更新本機卡片',
         });
       } else {
-        cardPlans.push({ action: 'skip', card, resolvedAssetId, resolvedSourceNoteId });
+        cardPlans.push({ action: 'skip', card: normalizedCard, resolvedAssetId, resolvedSourceNoteId });
         cardSummary.skip += 1;
         cardConflicts.push({
-          id: card.id,
-          title: card.title,
-          templateId: card.templateId,
-          incomingUpdatedAt: card.updatedAt,
+          id: normalizedCard.id,
+          title: normalizedCard.title,
+          templateId: normalizedCard.templateId,
+          incomingUpdatedAt: normalizedCard.updatedAt,
           existingTitle: existing.title,
           existingUpdatedAt: existing.updated_at,
           resolution: 'skip',
@@ -1320,6 +1325,22 @@ export async function importPortableArchive(
     );
 
     const existingIdCheckStmt = ctx.db.prepare('SELECT 1 FROM cards WHERE id = ?');
+    const clearCardAssetsStmt = ctx.db.prepare('DELETE FROM card_assets WHERE card_id = ?');
+    const linkCardAssetStmt = ctx.db.prepare(
+      `INSERT OR IGNORE INTO card_assets (card_id, asset_id)
+       SELECT ?, id FROM assets WHERE id = ?`,
+    );
+    const syncImportedCardAssets = (
+      cardId: string,
+      assetId: string | null,
+      data: Record<string, unknown>,
+    ) => {
+      clearCardAssetsStmt.run(cardId);
+      const ids = extractCardAssetIds({ assetId, data });
+      for (const aid of ids) {
+        linkCardAssetStmt.run(cardId, aid);
+      }
+    };
     const generateUniqueCardId = (): string => {
       for (let i = 0; i < 16; i++) {
         const candidate = randomUUID().slice(0, 12);
@@ -1352,6 +1373,7 @@ export async function importPortableArchive(
           c.updatedAt,
           c.lastPrintedAt,
         );
+        syncImportedCardAssets(c.id, item.resolvedAssetId, c.data);
         applied.cards.created += 1;
       } else if (item.action === 'update') {
         updateCardStmt.run(
@@ -1370,6 +1392,7 @@ export async function importPortableArchive(
           c.lastPrintedAt,
           c.id,
         );
+        syncImportedCardAssets(c.id, item.resolvedAssetId, c.data);
         applied.cards.updated += 1;
       } else {
         // duplicate
@@ -1392,6 +1415,7 @@ export async function importPortableArchive(
           c.updatedAt,
           c.lastPrintedAt,
         );
+        syncImportedCardAssets(newId, item.resolvedAssetId, c.data);
         applied.cards.duplicated += 1;
       }
     }
