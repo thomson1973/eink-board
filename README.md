@@ -44,7 +44,7 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
   - **系統可讀封存檔（`.zip`）**：一鍵打包所有卡片、書摘、SHA-256 去重原圖與可攜設定，匯入時提供 Dry-run 差異預覽、安全合併／完整還原與寫入前自動 DB 備份。
   - **人可讀匯出（Markdown / HTML / PDF）**：單卡支援 PNG、內建 Typst 零依賴向量 PDF、Markdown（附 YAML frontmatter）與單檔離線 HTML；整庫支援依模板分資料夾的 Obsidian / Notion 相容 Markdown 壓縮包（含 `assets/` 原圖與書摘庫）與單檔離線 HTML 合集。
 
-## 內建六款活版模板
+## 內建七款活版模板
 
 | 模板 ID | 名稱 | 設計隱喻 | 適用場景 |
 | :--- | :--- | :--- | :--- |
@@ -54,6 +54,7 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 | `gallery-poster` | 藝廊展覽攝影海報 (`Gallery Exhibition Poster`) | 美術館展卡海報 | 攝影作品裝裱版面，支援 Atkinson 點陣／16 階灰階切換 |
 | `botanical-poster` | 季節插畫金句海報 (`Botanical Quote Poster`) | 活版印刷歲時海報 | 白底水墨／植物插畫自動吸白融合，搭配節氣金句 |
 | `reading-excerpt` | 活版書摘筆記卡 (`Ex Libris Reading Excerpt`) | 精裝書扉頁書摘 | 純文字大留白排版，支援從 Kobo 書摘庫直接轉卡 |
+| `freeform` | 自由版型畫布 (`Freeform Canvas`) | 活版積木工坊 | 拖曳堆疊文字、分隔線、固定／彈性留白、清單與日期時間積木，自訂頁面框線、邊距、對齊與頁首頁尾（內建 3 組起始範本） |
 
 ## 快速開始
 
