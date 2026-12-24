@@ -20,6 +20,10 @@
 
 Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 
+<p>
+  <img src="https://raw.githubusercontent.com/thomson1973/eink-board/main/docs/screenshots/hero-botanical.jpg" alt="eink-board 休眠待機卡實景示意：歲時茶花海報" width="100%" />
+</p>
+
 </div>
 
 ## 為什麼做 eink-board？
@@ -45,6 +49,12 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
   - **人可讀匯出（Markdown / HTML / PDF）**：單卡支援 PNG、內建 Typst 零依賴向量 PDF、Markdown（附 YAML frontmatter）與單檔離線 HTML；整庫支援依模板分資料夾的 Obsidian / Notion 相容 Markdown 壓縮包（含 `assets/` 原圖與書摘庫）與單檔離線 HTML 合集。
 
 ## 內建七款活版模板
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/thomson1973/eink-board/main/docs/screenshots/showcase-templates.png" alt="eink-board 六款活版模板 1:1 電子紙實際渲染總覽" width="100%" />
+  <br />
+  <sub>以上六款模板皆為 <code>eink-board</code> 內建 Typst + Atkinson 抖動引擎之 1:1 實際輸出（Kobo Clara 2E 300 PPI，搭配策展開源字型包）；另有第 7 款 <code>freeform</code> 自由版型畫布可供積木式自由組版。</sub>
+</p>
 
 | 模板 ID | 名稱 | 設計隱喻 | 適用場景 |
 | :--- | :--- | :--- | :--- |
@@ -135,7 +145,7 @@ npm run build      # 建置 dist/server 與 dist/web
 
 本專案原始碼採用 **[MIT License](LICENSE)** 釋出。
 
-### 內建示範影像資產（AI 生成素材說明）
+### 內建示範影像與 README 示意場景（AI 生成素材說明）
 
 `assets/` 目錄中的兩張初始展示圖片僅供首次啟動預覽與自動化測試使用，皆為 **Google AI 生成之示範素材**（保留原始 `Google C2PA Media Services` 內容憑證，非取自第三方攝影師或圖庫），使用者可隨時於印刷台上傳並替換為自己的攝影或插畫作品：
 
@@ -143,6 +153,8 @@ npm run build      # 建置 dist/server 與 dist/web
 - `assets/sample-camellia-ink.jpg` — `botanical-poster` 季節插畫金句海報範例圖
 
 詳細規格與憑證資訊見 [`assets/README.md`](assets/README.md)。
+
+此外，本頁頂部情境主圖（`docs/screenshots/hero-botanical.jpg`）之桌面光影與無品牌極簡電子紙閱讀器背景為 AI 生成之示意場景，螢幕內顯示之茶花海報與下方六款模板總覽（`docs/screenshots/showcase-templates.png`）皆為 `eink-board` 引擎 100% 實際渲染輸出。
 
 ### 策展開源字型包（SIL OFL 1.1）
 
