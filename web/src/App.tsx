@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AppSettings,
+  AppSettingsPatch,
   AssetRecord,
   CardRecord,
   ConnectedKoboDevice,
@@ -10,12 +12,14 @@ import type {
   ReadingNoteBookSummary,
   ReadingNoteRecord,
   RenderMeta,
+  StorageOverview,
   TemplateId,
   TemplateMeta,
 } from '../../shared/types';
 import {
   convertNotesToCards,
   createCard,
+  createManualDbBackup,
   deleteAsset,
   deleteCard,
   deleteReadingNote,
@@ -26,6 +30,8 @@ import {
   fetchDeviceStatus,
   fetchFontStatus,
   fetchReadingNotes,
+  fetchSettings,
+  fetchStorageOverview,
   fetchTemplatesAndDevices,
   installFonts,
   renderPreview,
@@ -35,12 +41,14 @@ import {
   syncKoboReadingNotes,
   updateCard,
   updateReadingNote,
+  updateSettings,
   uploadAsset,
 } from './api/client';
 import { CardEditor } from './components/CardEditor';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { EinkPreview } from './components/EinkPreview';
 import { ReadingNotesVault } from './components/ReadingNotesVault';
+import { SettingsModal } from './components/SettingsModal';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { TemplatePicker } from './components/TemplatePicker';
 import { TopBar, type WorkspaceMode } from './components/TopBar';
@@ -91,6 +99,19 @@ export function App() {
   } | null>(null);
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [appSettings, setAppSettings] = useState<AppSettings>({
+    defaultDeviceId: initialBoot.selectedDeviceId,
+    ejectAfterDeploy: initialBoot.ejectAfter,
+    maxDbBackups: 10,
+    notesDefaultAlign: 'left',
+    notesDefaultFrame: 'corners',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [storageOverview, setStorageOverview] = useState<StorageOverview | null>(null);
+  const [loadingStorage, setLoadingStorage] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [creatingBackup, setCreatingBackup] = useState(false);
 
   const [connectedDevice, setConnectedDevice] = useState<ConnectedKoboDevice | null>(null);
   const [selectedDeviceId, setSelectedDeviceIdState] = useState<string>(initialBoot.selectedDeviceId);
@@ -150,20 +171,6 @@ export function App() {
     [],
   );
 
-  const setSelectedDeviceId = useCallback((id: string) => {
-    setSelectedDeviceIdState(id);
-    saveUiStatePatch({ selectedDeviceId: id });
-  }, []);
-
-  const setEjectAfter = useCallback((v: boolean) => {
-    setEjectAfterState(v);
-    saveUiStatePatch({ ejectAfter: v });
-  }, []);
-
-  const requestExpandTemplate = useCallback((templateId: TemplateId) => {
-    setExpandTemplateRequest((prev) => ({ templateId, seq: (prev?.seq ?? 0) + 1 }));
-  }, []);
-
   const showToast = useCallback((tone: 'ok' | 'warn' | 'error', message: string, durationMs?: number) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ tone, message });
@@ -173,6 +180,96 @@ export function App() {
       },
       durationMs ?? (tone === 'warn' ? 7500 : 4200),
     );
+  }, []);
+
+  const persistSettingsPatch = useCallback(
+    async (patch: AppSettingsPatch, options?: { silent?: boolean }) => {
+      setAppSettings((prev) => ({ ...prev, ...patch }));
+      if (patch.defaultDeviceId !== undefined) {
+        setSelectedDeviceIdState(patch.defaultDeviceId);
+        saveUiStatePatch({ selectedDeviceId: patch.defaultDeviceId });
+      }
+      if (patch.ejectAfterDeploy !== undefined) {
+        setEjectAfterState(patch.ejectAfterDeploy);
+        saveUiStatePatch({ ejectAfter: patch.ejectAfterDeploy });
+      }
+      if (patch.notesDefaultAlign !== undefined) {
+        saveUiStatePatch({ notesDefaultAlign: patch.notesDefaultAlign });
+      }
+      if (patch.notesDefaultFrame !== undefined) {
+        saveUiStatePatch({ notesDefaultFrame: patch.notesDefaultFrame });
+      }
+
+      setSavingSettings(true);
+      try {
+        const saved = await updateSettings(patch);
+        setAppSettings(saved);
+      } catch (err) {
+        if (!options?.silent) {
+          showToast('error', err instanceof Error ? err.message : '儲存設定失敗');
+        }
+        // 若儲存失敗則重新與伺服器同步，避免畫面與資料庫狀態不一致
+        void fetchSettings()
+          .then((fresh) => {
+            setAppSettings(fresh);
+            setSelectedDeviceIdState(fresh.defaultDeviceId);
+            setEjectAfterState(fresh.ejectAfterDeploy);
+          })
+          .catch(() => {});
+      } finally {
+        setSavingSettings(false);
+      }
+    },
+    [showToast],
+  );
+
+  const setSelectedDeviceId = useCallback(
+    (id: string) => {
+      void persistSettingsPatch({ defaultDeviceId: id }, { silent: true });
+    },
+    [persistSettingsPatch],
+  );
+
+  const setEjectAfter = useCallback(
+    (v: boolean) => {
+      void persistSettingsPatch({ ejectAfterDeploy: v }, { silent: true });
+    },
+    [persistSettingsPatch],
+  );
+
+  const refreshStorageOverview = useCallback(async () => {
+    setLoadingStorage(true);
+    setStorageError(null);
+    try {
+      const overview = await fetchStorageOverview();
+      setStorageOverview(overview);
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : '讀取儲存空間資訊失敗');
+    } finally {
+      setLoadingStorage(false);
+    }
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setSettingsOpen(true);
+    void refreshStorageOverview();
+  }, [refreshStorageOverview]);
+
+  const handleCreateManualBackup = useCallback(async () => {
+    setCreatingBackup(true);
+    try {
+      const res = await createManualDbBackup();
+      setStorageOverview(res.storage);
+      showToast('ok', `已建立資料庫快照：${res.backup.filename}`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '建立資料庫備份失敗');
+    } finally {
+      setCreatingBackup(false);
+    }
+  }, [showToast]);
+
+  const requestExpandTemplate = useCallback((templateId: TemplateId) => {
+    setExpandTemplateRequest((prev) => ({ templateId, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
   // 初始化載入模板、卡片、圖片、書摘、裝置與字型狀態
@@ -186,6 +283,7 @@ export function App() {
           loadedNotes,
           devStatus,
           fStatus,
+          loadedSettings,
         ] = await Promise.all([
           fetchTemplatesAndDevices(),
           fetchCards(),
@@ -193,6 +291,7 @@ export function App() {
           fetchReadingNotes(),
           fetchDeviceStatus(),
           fetchFontStatus(),
+          fetchSettings().catch(() => null),
         ]);
 
         setTemplates(tpls);
@@ -204,8 +303,19 @@ export function App() {
         setConnectedDevice(devStatus.device);
         setFontStatus(fStatus);
 
-        if (devs.length > 0 && !devs.some((d) => d.id === initialBoot.selectedDeviceId)) {
-          setSelectedDeviceId(devs[0].id);
+        if (loadedSettings) {
+          setAppSettings(loadedSettings);
+          setSelectedDeviceIdState(loadedSettings.defaultDeviceId);
+          setEjectAfterState(loadedSettings.ejectAfterDeploy);
+          saveUiStatePatch({
+            selectedDeviceId: loadedSettings.defaultDeviceId,
+            ejectAfter: loadedSettings.ejectAfterDeploy,
+            notesDefaultAlign: loadedSettings.notesDefaultAlign,
+            notesDefaultFrame: loadedSettings.notesDefaultFrame,
+          });
+        } else if (devs.length > 0 && !devs.some((d) => d.id === initialBoot.selectedDeviceId)) {
+          setSelectedDeviceIdState(devs[0].id);
+          saveUiStatePatch({ selectedDeviceId: devs[0].id });
         }
 
         const requestedId = navRef.current.cardId;
@@ -225,7 +335,7 @@ export function App() {
       setConnectedDevice(payload.device);
     });
     return unsubscribe;
-  }, [initialBoot.selectedDeviceId, navigate, setSelectedDeviceId, showToast]);
+  }, [initialBoot.selectedDeviceId, navigate, showToast]);
 
   // 監聽瀏覽器上一頁 / 下一頁，同步工作區、分頁與選中卡片
   useEffect(() => {
@@ -734,6 +844,7 @@ export function App() {
         onEject={() => void handleEjectKobo()}
         onRestore={() => void handleRestoreKobo()}
         onInstallFonts={() => void handleInstallFonts()}
+        onOpenSettings={handleOpenSettings}
       />
 
       {workspace === 'notes' ? (
@@ -743,6 +854,14 @@ export function App() {
           connectedDevice={connectedDevice}
           syncing={syncingNotes}
           converting={convertingNotes}
+          defaultAlign={appSettings.notesDefaultAlign}
+          defaultFrame={appSettings.notesDefaultFrame}
+          onChangeDefaultAlign={(align) =>
+            void persistSettingsPatch({ notesDefaultAlign: align }, { silent: true })
+          }
+          onChangeDefaultFrame={(frame) =>
+            void persistSettingsPatch({ notesDefaultFrame: frame }, { silent: true })
+          }
           onSyncKobo={() => void handleSyncKoboNotes()}
           onToggleStar={(note) => void handleToggleStarNote(note)}
           onUpdateAnnotation={handleUpdateNoteAnnotation}
@@ -813,6 +932,22 @@ export function App() {
         templates={templates}
         onSelect={(tplId, useSample) => void handleCreateCard(tplId, useSample)}
         onClose={() => setPickerOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={appSettings}
+        savingSettings={savingSettings}
+        devices={devices}
+        storage={storageOverview}
+        loadingStorage={loadingStorage}
+        storageError={storageError}
+        creatingBackup={creatingBackup}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={(patch) => void persistSettingsPatch(patch)}
+        onRefreshStorage={() => void refreshStorageOverview()}
+        onCreateBackup={() => void handleCreateManualBackup()}
+        onOpenNotesWorkspace={() => navigate({ workspace: 'notes' }, 'push')}
       />
 
       <ConfirmDialog

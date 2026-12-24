@@ -6,6 +6,7 @@ import { openDatabase } from './db/database.js';
 import { DeploymentsRepo } from './db/deployments.repo.js';
 import { ReadingNotesRepo } from './db/reading-notes.repo.js';
 import { seedInitialDataIfEmpty } from './db/seed.js';
+import { SettingsRepo } from './db/settings.repo.js';
 import { KoboSyncService } from './device/kobo-sync.js';
 import { DeviceWatcher } from './device/watcher.js';
 import { RenderEngine } from './render/engine.js';
@@ -18,6 +19,7 @@ export interface AppContext {
   assetsRepo: AssetsRepo;
   deploymentsRepo: DeploymentsRepo;
   readingNotesRepo: ReadingNotesRepo;
+  settingsRepo: SettingsRepo;
   fontManager: FontManager;
   renderEngine: RenderEngine;
   koboSync: KoboSyncService;
@@ -39,6 +41,7 @@ export async function createAppContext(opts: CreateAppContextOptions = {}): Prom
   const assetsRepo = new AssetsRepo(db, paths.assetsDir);
   const deploymentsRepo = new DeploymentsRepo(db);
   const readingNotesRepo = new ReadingNotesRepo(db);
+  const settingsRepo = new SettingsRepo(db);
 
   if (opts.seed !== false) {
     await seedInitialDataIfEmpty(cardsRepo, assetsRepo);
@@ -63,6 +66,7 @@ export async function createAppContext(opts: CreateAppContextOptions = {}): Prom
     assetsRepo,
     deploymentsRepo,
     readingNotesRepo,
+    settingsRepo,
     fontManager,
     renderEngine,
     koboSync,

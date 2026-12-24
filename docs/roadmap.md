@@ -34,7 +34,7 @@
 | 版本 | 主題定位 | 狀態 | 核心交付 |
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
-| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 進行中（`M2-1` 已完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
+| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 進行中（`M2-1`、`M2-2` 已完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
 | **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 規劃中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
 | **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
@@ -48,6 +48,7 @@
 > - 統一卡片庫手風琴分組、常用釘選、瀏覽器 UI 狀態保留與刪除確認對話框（`9fe71a4`）
 > - 統一日期／時間選擇器與日期卡片快捷填入（`1af60dc`）
 > - `M2-1` 資料庫版本化遷移地基（`user_version = 1`）、升級前自動備份與資產路徑可攜性
+> - `M2-2` 設定中心（Settings）基礎架構（`SettingsRepo`、`/api/settings` & `/api/settings/storage`、`SettingsModal` 四分頁）
 
 ### `M2-1`：資料庫版本化遷移地基與資產路徑可攜性（已完成）
 - **狀態**：已完成（`PRAGMA user_version = 1`、升級前 `wal_checkpoint(TRUNCATE)` 自動備份與保留上限、`AssetsRepo` 跨機路徑 fallback、`test/db-migration.test.ts` 凍結 `v0.1.0` 回歸測試全數通過）。
@@ -59,7 +60,8 @@
   - 新增 `test/db-migration.test.ts`：以凍結的 `v0.1.0` DDL 與範例資料建立舊庫，驗證升級後資料完整性與備份檔產生。
 - **驗收條件**：`npm run typecheck && npm test` 全數通過；舊版 `v0.1.0` DB 無損升級且自動留下備份。
 
-### `M2-2`：設定中心（Settings）基礎架構
+### `M2-2`：設定中心（Settings）基礎架構（已完成）
+- **狀態**：已完成（`SettingsRepo` 持久化至 SQLite `settings` 表、`GET/PATCH /api/settings`、`GET /api/settings/storage`、`POST /api/settings/backups`、`TopBar` 設定按鈕與 `SettingsModal` 四大分類面板、`test/settings.test.ts` 與 `test/settings-ui.test.ts` 全數通過）。
 - **目標**：啟用資料庫中已預留的 `settings` 資料表，提供本機資料路徑檢視、系統偏好與未來同步設定的統一入口。
 - **工作範圍**：
   - 後端：新增 `server/db/settings.repo.ts` 與 `server/routes/settings.ts`（`GET /api/settings`、`PATCH /api/settings`、`GET /api/settings/storage` 回傳 `homeDir`、`dbPath`、`assetsDir`、`fontsDir`、`backupsDir` 與各目錄容量／檔案數）。

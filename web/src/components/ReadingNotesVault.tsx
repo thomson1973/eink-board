@@ -33,6 +33,10 @@ interface ReadingNotesVaultProps {
   connectedDevice: ConnectedKoboDevice | null;
   syncing: boolean;
   converting: boolean;
+  defaultAlign?: ExcerptAlign;
+  defaultFrame?: ExcerptFrame;
+  onChangeDefaultAlign?: (align: ExcerptAlign) => void;
+  onChangeDefaultFrame?: (frame: ExcerptFrame) => void;
   onSyncKobo: () => void;
   onToggleStar: (note: ReadingNoteRecord) => void;
   onUpdateAnnotation: (note: ReadingNoteRecord, annotation: string) => Promise<void>;
@@ -67,6 +71,10 @@ export function ReadingNotesVault({
   connectedDevice,
   syncing,
   converting,
+  defaultAlign: controlledAlign,
+  defaultFrame: controlledFrame,
+  onChangeDefaultAlign,
+  onChangeDefaultFrame,
   onSyncKobo,
   onToggleStar,
   onUpdateAnnotation,
@@ -80,12 +88,15 @@ export function ReadingNotesVault({
   const [typeFilter, setTypeFilter] = useState<ReadingNoteType | 'all'>('all');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [defaultAlign, setDefaultAlignState] = useState<ExcerptAlign>(
-    initialUi.notesDefaultAlign ?? 'left',
+  const [defaultAlignState, setDefaultAlignState] = useState<ExcerptAlign>(
+    controlledAlign ?? initialUi.notesDefaultAlign ?? 'left',
   );
-  const [defaultFrame, setDefaultFrameState] = useState<ExcerptFrame>(
-    initialUi.notesDefaultFrame ?? 'corners',
+  const [defaultFrameState, setDefaultFrameState] = useState<ExcerptFrame>(
+    controlledFrame ?? initialUi.notesDefaultFrame ?? 'corners',
   );
+
+  const defaultAlign = controlledAlign ?? defaultAlignState;
+  const defaultFrame = controlledFrame ?? defaultFrameState;
 
   const setSelectedBook = (book: string) => {
     setSelectedBookState(book);
@@ -95,11 +106,13 @@ export function ReadingNotesVault({
   const setDefaultAlign = (align: ExcerptAlign) => {
     setDefaultAlignState(align);
     saveUiStatePatch({ notesDefaultAlign: align });
+    onChangeDefaultAlign?.(align);
   };
 
   const setDefaultFrame = (frame: ExcerptFrame) => {
     setDefaultFrameState(frame);
     saveUiStatePatch({ notesDefaultFrame: frame });
+    onChangeDefaultFrame?.(frame);
   };
 
   // 若先前記憶的書籍已不存在，自動回退至全部書摘

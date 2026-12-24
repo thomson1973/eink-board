@@ -6,6 +6,7 @@ import {
   Loader2,
   Printer,
   RotateCcw,
+  Settings,
   Type,
   Unplug,
   Usb,
@@ -26,6 +27,7 @@ interface TopBarProps {
   onEject: () => void;
   onRestore: () => void;
   onInstallFonts: () => void;
+  onOpenSettings: () => void;
 }
 
 export function TopBar({
@@ -38,6 +40,7 @@ export function TopBar({
   onEject,
   onRestore,
   onInstallFonts,
+  onOpenSettings,
 }: TopBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -277,6 +280,21 @@ export function TopBar({
             </>
           )}
         </div>
+
+        {/* 設定中心按鈕 */}
+        <button
+          type="button"
+          aria-label="開啟設定中心"
+          title="設定中心（偏好、本機儲存空間與備份）"
+          onClick={() => {
+            setPopoverOpen(false);
+            onOpenSettings();
+          }}
+          className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[#DFD9CE] bg-white px-2.5 py-1.5 text-xs font-medium text-[#5E5952] transition hover:border-[#141414] hover:text-[#141414]"
+        >
+          <Settings className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">設定</span>
+        </button>
       </div>
     </header>
   );

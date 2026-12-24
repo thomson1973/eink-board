@@ -1,8 +1,11 @@
 import type {
+  AppSettings,
+  AppSettingsPatch,
   AssetRecord,
   CardKind,
   CardRecord,
   ConnectedKoboDevice,
+  DbBackupRecord,
   DeployMode,
   DeviceSpec,
   ExcerptAlign,
@@ -12,6 +15,7 @@ import type {
   ReadingNoteRecord,
   ReadingNoteType,
   RenderMeta,
+  StorageOverview,
   TemplateId,
   TemplateMeta,
 } from '../../../shared/types';
@@ -316,4 +320,32 @@ export async function convertNotesToCards(input: {
 export function getNotesExportUrl(format: 'markdown' | 'json', params?: ReadingNotesQuery): string {
   const qs = buildNotesQueryString(params);
   return `/api/notes/export/${format}${qs ? `?${qs}` : ''}`;
+}
+
+// ── 設定中心（Settings & Storage）API ─────────────────────────────────────────
+
+export async function fetchSettings(): Promise<AppSettings> {
+  const res = await apiJson<{ settings: AppSettings }>('/api/settings');
+  return res.settings;
+}
+
+export async function updateSettings(patch: AppSettingsPatch): Promise<AppSettings> {
+  const res = await apiJson<{ settings: AppSettings }>('/api/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+  return res.settings;
+}
+
+export async function fetchStorageOverview(): Promise<StorageOverview> {
+  const res = await apiJson<{ storage: StorageOverview }>('/api/settings/storage');
+  return res.storage;
+}
+
+export async function createManualDbBackup(): Promise<{
+  ok: boolean;
+  backup: DbBackupRecord;
+  storage: StorageOverview;
+}> {
+  return apiJson('/api/settings/backups', { method: 'POST' });
 }

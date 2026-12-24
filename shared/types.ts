@@ -175,3 +175,54 @@ export interface FontPackStatus {
   fontsDir: string;
   files: FontFileStatus[];
 }
+
+export interface AppSettings {
+  defaultDeviceId: string;
+  ejectAfterDeploy: boolean;
+  maxDbBackups: number;
+  notesDefaultAlign: ExcerptAlign;
+  notesDefaultFrame: ExcerptFrame;
+}
+
+export type AppSettingsPatch = Partial<AppSettings>;
+
+export interface DbBackupRecord {
+  filename: string;
+  path: string;
+  version: number;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface StorageDirectoryStats {
+  key: 'assets' | 'fonts' | 'backups' | 'dbBackups';
+  label: string;
+  path: string;
+  exists: boolean;
+  fileCount: number;
+  sizeBytes: number;
+}
+
+export interface StorageOverview {
+  homeDir: string;
+  homeDirSource: 'env' | 'custom' | 'default';
+  dbPath: string;
+  assetsDir: string;
+  fontsDir: string;
+  backupsDir: string;
+  dbBackupsDir: string;
+  dbSizeBytes: number;
+  dbWalSizeBytes: number;
+  totalSizeBytes: number;
+  totalFileCount: number;
+  schemaVersion: number;
+  currentSchemaVersion: number;
+  counts: {
+    cards: number;
+    assets: number;
+    readingNotes: number;
+    deployments: number;
+  };
+  directories: StorageDirectoryStats[];
+  dbBackups: DbBackupRecord[];
+}
