@@ -1,6 +1,9 @@
 import type {
   AppSettings,
   AppSettingsPatch,
+  ArchiveImportOptions,
+  ArchiveImportResult,
+  ArchivePreviewResult,
   AssetRecord,
   CardKind,
   CardRecord,
@@ -348,4 +351,78 @@ export async function createManualDbBackup(): Promise<{
   storage: StorageOverview;
 }> {
   return apiJson('/api/settings/backups', { method: 'POST' });
+}
+
+// ── 系統可讀封存檔（Portable Archive）API ─────────────────────────────────────
+
+function parseAttachmentFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      // fallback below
+    }
+  }
+  const plainMatch = /filename="?([^";]+)"?/i.exec(header);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+export async function exportPortableArchiveFile(): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch('/api/transfer/export-archive', { method: 'GET' });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error((payload as { error?: string }).error || `封存匯出失敗 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const filename = parseAttachmentFilename(
+    res.headers.get('Content-Disposition'),
+    'eink-board-backup.zip',
+  );
+  return { blob, filename };
+}
+
+function buildArchiveImportFormData(
+  file: File,
+  options?: Partial<ArchiveImportOptions>,
+): FormData {
+  const form = new FormData();
+  form.append('file', file);
+  if (options?.mode) form.append('mode', options.mode);
+  if (options?.cardConflict) form.append('cardConflict', options.cardConflict);
+  if (options?.includeSettings !== undefined) {
+    form.append('includeSettings', String(options.includeSettings));
+  }
+  return form;
+}
+
+export async function previewArchiveImport(
+  file: File,
+  options?: Partial<ArchiveImportOptions>,
+): Promise<ArchivePreviewResult> {
+  const res = await fetch('/api/transfer/import-archive/preview', {
+    method: 'POST',
+    body: buildArchiveImportFormData(file, options),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as { error?: string }).error || `封存預覽失敗 (${res.status})`);
+  }
+  return payload as ArchivePreviewResult;
+}
+
+export async function importArchiveFile(
+  file: File,
+  options?: Partial<ArchiveImportOptions>,
+): Promise<ArchiveImportResult> {
+  const res = await fetch('/api/transfer/import-archive', {
+    method: 'POST',
+    body: buildArchiveImportFormData(file, options),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as { error?: string }).error || `封存匯入失敗 (${res.status})`);
+  }
+  return payload as ArchiveImportResult;
 }

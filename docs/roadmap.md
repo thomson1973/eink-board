@@ -34,7 +34,7 @@
 | 版本 | 主題定位 | 狀態 | 核心交付 |
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
-| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 進行中（`M2-1`、`M2-2` 已完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
+| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 進行中（`M2-1`、`M2-2`、`M2-3` 已完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
 | **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 規劃中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
 | **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
@@ -49,6 +49,7 @@
 > - 統一日期／時間選擇器與日期卡片快捷填入（`1af60dc`）
 > - `M2-1` 資料庫版本化遷移地基（`user_version = 1`）、升級前自動備份與資產路徑可攜性
 > - `M2-2` 設定中心（Settings）基礎架構（`SettingsRepo`、`/api/settings` & `/api/settings/storage`、`SettingsModal` 四分頁）
+> - `M2-3` 系統可讀「資料型匯出／匯入」（Portable Archive `.zip`、`/api/transfer/*`、`eink-board export/import` CLI、設定中心差異預覽匯入流程）
 
 ### `M2-1`：資料庫版本化遷移地基與資產路徑可攜性（已完成）
 - **狀態**：已完成（`PRAGMA user_version = 1`、升級前 `wal_checkpoint(TRUNCATE)` 自動備份與保留上限、`AssetsRepo` 跨機路徑 fallback、`test/db-migration.test.ts` 凍結 `v0.1.0` 回歸測試全數通過）。
@@ -72,7 +73,8 @@
   - 設計原則：不讓未經保護的路徑切換造成使用者「找不到原資料」；若未來提供自訂資料路徑，需透過啟動設定或明確搬移引導處理。
 - **驗收條件**：設定讀寫持久化至 SQLite `settings` 表，API 與 UI 皆有基本測試覆蓋。
 
-### `M2-3`：系統可讀「資料型匯出／匯入」（Portable Archive）
+### `M2-3`：系統可讀「資料型匯出／匯入」（Portable Archive）（已完成）
+- **狀態**：已完成（`fflate` `.zip` 封存核心 `server/transfer/portable-archive.ts`、`GET /api/transfer/export-archive`、`POST /api/transfer/import-archive/preview` & `POST /api/transfer/import-archive`、CLI `eink-board export/import`、設定中心一鍵匯出與差異預覽／衝突策略／還原確認流程、`test/portable-archive.test.ts` 與 `test/settings-ui.test.ts` 全數通過）。
 - **目標**：建立完整、跨版本相容、可無損再匯入的封存備份機制，解除使用者的資料鎖定焦慮。
 - **封存格式設計**（`.einkboard.zip`，採用輕量 MIT ZIP 套件如 `fflate`）：
   ```text

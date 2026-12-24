@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   Archive,
   ArrowRight,
   Check,
+  CheckCircle2,
   CloudCog,
   Copy,
   Database,
@@ -16,16 +18,26 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { formatBytes, formatDateTimeLabel } from '../../../shared/format';
 import type {
   AppSettings,
   AppSettingsPatch,
+  ArchiveCardConflictStrategy,
+  ArchiveImportMode,
+  ArchiveImportOptions,
+  ArchiveImportResult,
+  ArchivePreviewResult,
   DeviceSpec,
   ExcerptAlign,
   ExcerptFrame,
   StorageOverview,
 } from '../../../shared/types';
+import {
+  exportPortableArchiveFile,
+  importArchiveFile,
+  previewArchiveImport,
+} from '../api/client';
 
 export type SettingsTab = 'general' | 'storage' | 'transfer' | 'sync';
 
@@ -57,6 +69,9 @@ export interface SettingsModalProps {
   onRefreshStorage: () => void | Promise<void>;
   onCreateBackup: () => void | Promise<void>;
   onOpenNotesWorkspace?: () => void;
+  onArchiveImported?: (result: ArchiveImportResult) => void | Promise<void>;
+  onNotify?: (tone: 'ok' | 'warn' | 'error', message: string) => void;
+  initialArchivePreview?: ArchivePreviewResult | null;
 }
 
 const TAB_ICON: Record<SettingsTab, typeof SlidersHorizontal> = {
@@ -83,6 +98,22 @@ const ALIGN_OPTIONS: Array<{ value: ExcerptAlign; label: string }> = [
   { value: 'center', label: '置中（金句海報）' },
 ];
 
+const CONFLICT_STRATEGY_OPTIONS: Array<{
+  value: ArchiveCardConflictStrategy;
+  label: string;
+  desc: string;
+}> = [
+  { value: 'keep-newer', label: '保留較新版本', desc: '依更新時間自動保留較新版' },
+  { value: 'skip', label: '略過衝突卡片', desc: '一律維持本機現有卡片' },
+  { value: 'duplicate', label: '另存為新副本', desc: '保留兩邊，匯入端另存副本' },
+];
+
+const CONFLICT_RESOLUTION_LABEL: Record<'update' | 'skip' | 'duplicate', string> = {
+  update: '更新本機',
+  skip: '保留本機',
+  duplicate: '另存副本',
+};
+
 export function SettingsModal({
   open,
   initialTab = 'general',
@@ -98,10 +129,30 @@ export function SettingsModal({
   onRefreshStorage,
   onCreateBackup,
   onOpenNotesWorkspace,
+  onArchiveImported,
+  onNotify,
+  initialArchivePreview = null,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [backupLimitDraft, setBackupLimitDraft] = useState(String(settings.maxDbBackups));
+
+  const archiveInputRef = useRef<HTMLInputElement | null>(null);
+  const previewSeqRef = useRef(0);
+  const [exportingArchive, setExportingArchive] = useState(false);
+  const [selectedArchiveFile, setSelectedArchiveFile] = useState<File | null>(null);
+  const [importOptions, setImportOptions] = useState<ArchiveImportOptions>({
+    mode: initialArchivePreview?.options.mode ?? 'merge',
+    cardConflict: initialArchivePreview?.options.cardConflict ?? 'keep-newer',
+    includeSettings: initialArchivePreview?.options.includeSettings ?? true,
+  });
+  const [archivePreview, setArchivePreview] = useState<ArchivePreviewResult | null>(
+    initialArchivePreview,
+  );
+  const [previewingArchive, setPreviewingArchive] = useState(false);
+  const [importingArchive, setImportingArchive] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [archiveResult, setArchiveResult] = useState<ArchiveImportResult | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -148,6 +199,90 @@ export function SettingsModal({
     setBackupLimitDraft(String(clamped));
     if (clamped !== settings.maxDbBackups) {
       void onUpdateSettings({ maxDbBackups: clamped });
+    }
+  };
+
+  const runArchivePreview = async (file: File, options: ArchiveImportOptions) => {
+    const seq = ++previewSeqRef.current;
+    setPreviewingArchive(true);
+    setArchiveError(null);
+    setArchiveResult(null);
+    try {
+      const preview = await previewArchiveImport(file, options);
+      if (seq !== previewSeqRef.current) return;
+      setArchivePreview(preview);
+    } catch (err) {
+      if (seq !== previewSeqRef.current) return;
+      setArchivePreview(null);
+      setArchiveError(err instanceof Error ? err.message : '解析封存檔失敗');
+    } finally {
+      if (seq === previewSeqRef.current) {
+        setPreviewingArchive(false);
+      }
+    }
+  };
+
+  const handleExportArchive = async () => {
+    setExportingArchive(true);
+    setArchiveError(null);
+    try {
+      const { blob, filename } = await exportPortableArchiveFile();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify?.('ok', `已下載完整封存檔：${filename}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '匯出封存檔失敗';
+      setArchiveError(message);
+      onNotify?.('error', message);
+    } finally {
+      setExportingArchive(false);
+    }
+  };
+
+  const handleSelectArchiveFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setSelectedArchiveFile(file);
+    void runArchivePreview(file, importOptions);
+  };
+
+  const handleUpdateImportOptions = (patch: Partial<ArchiveImportOptions>) => {
+    const next: ArchiveImportOptions = { ...importOptions, ...patch };
+    setImportOptions(next);
+    if (selectedArchiveFile) {
+      void runArchivePreview(selectedArchiveFile, next);
+    }
+  };
+
+  const handleCancelArchiveImport = () => {
+    previewSeqRef.current += 1;
+    setSelectedArchiveFile(null);
+    setArchivePreview(null);
+    setArchiveError(null);
+    setPreviewingArchive(false);
+  };
+
+  const handleConfirmArchiveImport = async () => {
+    if (!selectedArchiveFile) return;
+    setImportingArchive(true);
+    setArchiveError(null);
+    try {
+      const result = await importArchiveFile(selectedArchiveFile, importOptions);
+      setArchiveResult(result);
+      setSelectedArchiveFile(null);
+      setArchivePreview(null);
+      await onArchiveImported?.(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '匯入封存檔失敗';
+      setArchiveError(message);
+      onNotify?.('error', message);
+    } finally {
+      setImportingArchive(false);
     }
   };
 
@@ -643,7 +778,7 @@ export function SettingsModal({
                   </p>
                 </div>
 
-                {/* M2-3 完整封存備份入口（預留） */}
+                {/* M2-3 完整封存備份入口 */}
                 <section className="rounded-md border border-[#DFD9CE] bg-white p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5">
@@ -651,12 +786,12 @@ export function SettingsModal({
                         <Archive className="h-4 w-4" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-xs font-semibold text-[#141414]">
                             完整資料封存（系統可讀 .zip）
                           </h4>
-                          <span className="rounded bg-[#EFECE4] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#5E5952]">
-                            M2-3 即將推出
+                          <span className="rounded bg-[#EDF6F0] px-1.5 py-0.5 font-mono-tech text-[10px] font-medium text-[#1F5134]">
+                            format v1 · 跨版本可攜
                           </span>
                         </div>
                         <p className="mt-1 text-xs leading-relaxed text-[#6B665E]">
@@ -665,24 +800,367 @@ export function SettingsModal({
                       </div>
                     </div>
                   </div>
+
+                  <input
+                    ref={archiveInputRef}
+                    type="file"
+                    accept=".zip,.einkboard.zip,application/zip"
+                    onChange={handleSelectArchiveFile}
+                    className="hidden"
+                    aria-label="選擇封存備份檔"
+                  />
+
                   <div className="mt-3.5 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled
-                      className="flex items-center gap-1.5 rounded border border-[#DFD9CE] bg-[#F7F5F0] px-3 py-1.5 text-xs font-medium text-[#8A847A] opacity-80"
+                      disabled={exportingArchive || importingArchive}
+                      onClick={() => void handleExportArchive()}
+                      className="flex cursor-pointer items-center gap-1.5 rounded bg-[#141414] px-3 py-1.5 text-xs font-medium text-[#F7F5F0] transition hover:bg-[#2C2C2C] disabled:opacity-50"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>匯出完整封存檔（.zip）</span>
+                      {exportingArchive ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>{exportingArchive ? '打包封存中...' : '匯出完整封存檔（.zip）'}</span>
                     </button>
                     <button
                       type="button"
-                      disabled
-                      className="flex items-center gap-1.5 rounded border border-[#DFD9CE] bg-[#F7F5F0] px-3 py-1.5 text-xs font-medium text-[#8A847A] opacity-80"
+                      disabled={previewingArchive || importingArchive}
+                      onClick={() => archiveInputRef.current?.click()}
+                      className="flex cursor-pointer items-center gap-1.5 rounded border border-[#D4CEC2] bg-[#FAF8F4] px-3 py-1.5 text-xs font-medium text-[#141414] transition hover:border-[#141414] disabled:opacity-50"
                     >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>匯入封存檔並預覽差異</span>
+                      {previewingArchive ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {archivePreview ? '更換封存檔' : '匯入封存檔並預覽差異'}
+                      </span>
                     </button>
                   </div>
+
+                  {archiveError && (
+                    <div className="mt-3 flex items-start gap-2 rounded border border-[#E5B4AA] bg-[#FDECE8] px-3 py-2 text-xs text-[#962E1B]">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{archiveError}</span>
+                    </div>
+                  )}
+
+                  {archiveResult && (
+                    <div className="mt-3 rounded-md border border-[#B8D8C4] bg-[#EDF6F0] p-3 text-xs text-[#1F5134]">
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>
+                          封存檔匯入完成（{archiveResult.mode === 'replace' ? '完整還原' : '安全合併'}）
+                        </span>
+                      </div>
+                      <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed">
+                        <div>
+                          卡片：新增 {archiveResult.applied.cards.created}、更新{' '}
+                          {archiveResult.applied.cards.updated}、副本{' '}
+                          {archiveResult.applied.cards.duplicated}、略過{' '}
+                          {archiveResult.applied.cards.skipped}
+                        </div>
+                        <div>
+                          書摘：新增 {archiveResult.applied.readingNotes.created}、更新{' '}
+                          {archiveResult.applied.readingNotes.updated}、略過{' '}
+                          {archiveResult.applied.readingNotes.skipped} ｜ 圖片：新增{' '}
+                          {archiveResult.applied.assets.created}、更新{' '}
+                          {archiveResult.applied.assets.updated}、略過{' '}
+                          {archiveResult.applied.assets.skipped}
+                        </div>
+                        {archiveResult.backup && (
+                          <div className="font-mono-tech text-[10px] text-[#2F6B48]">
+                            匯入前自動備份：{archiveResult.backup.filename}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {archivePreview && (
+                    <div className="mt-4 space-y-3.5 rounded-md border border-[#D4CEC2] bg-[#FAF8F4] p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[#141414]">
+                            <span>匯入差異預覽（Dry-Run）</span>
+                            {previewingArchive && (
+                              <Loader2 className="h-3 w-3 animate-spin text-[#6B665E]" />
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tech text-[10px] text-[#6B665E]">
+                            {selectedArchiveFile && (
+                              <span className="truncate font-medium text-[#141414]">
+                                {selectedArchiveFile.name}（{formatBytes(selectedArchiveFile.size)}）
+                              </span>
+                            )}
+                            <span>匯出時間：{formatDateTimeLabel(archivePreview.manifest.exportedAt)}</span>
+                            <span>Schema v{archivePreview.manifest.schemaVersion}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCancelArchiveImport}
+                          className="cursor-pointer rounded px-2 py-1 text-[11px] text-[#6B665E] hover:bg-[#EFECE4] hover:text-[#141414]"
+                        >
+                          取消
+                        </button>
+                      </div>
+
+                      {/* 匯入模式選擇 */}
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-medium text-[#5E5952]">匯入模式</div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {(
+                            [
+                              {
+                                value: 'merge' as ArchiveImportMode,
+                                title: '安全合併（預設）',
+                                desc: '保留本機既有資料，依 ID 與 SHA-256 自動去重',
+                              },
+                              {
+                                value: 'replace' as ArchiveImportMode,
+                                title: '完整還原（取代現有資料）',
+                                desc: '清空目前卡片、書摘與圖片後 100% 還原封存檔',
+                              },
+                            ] as const
+                          ).map((modeOpt) => {
+                            const selected = importOptions.mode === modeOpt.value;
+                            return (
+                              <button
+                                key={modeOpt.value}
+                                type="button"
+                                disabled={importingArchive}
+                                onClick={() => handleUpdateImportOptions({ mode: modeOpt.value })}
+                                className={`cursor-pointer rounded border p-2.5 text-left transition ${
+                                  selected
+                                    ? modeOpt.value === 'replace'
+                                      ? 'border-[#962E1B] bg-[#FDECE8] text-[#141414]'
+                                      : 'border-[#141414] bg-white text-[#141414]'
+                                    : 'border-[#DFD9CE] bg-white/70 text-[#5E5952] hover:border-[#141414]'
+                                }`}
+                              >
+                                <div className="text-xs font-semibold">{modeOpt.title}</div>
+                                <div className="mt-0.5 text-[10px] leading-snug text-[#6B665E]">
+                                  {modeOpt.desc}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 衝突策略（僅合併模式） */}
+                      {importOptions.mode === 'merge' && (
+                        <div>
+                          <div className="mb-1.5 text-[11px] font-medium text-[#5E5952]">
+                            卡片 ID 衝突處理策略
+                          </div>
+                          <div className="grid gap-1.5 sm:grid-cols-3">
+                            {CONFLICT_STRATEGY_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                disabled={importingArchive}
+                                onClick={() =>
+                                  handleUpdateImportOptions({ cardConflict: opt.value })
+                                }
+                                className={`cursor-pointer rounded border px-2.5 py-2 text-left transition ${
+                                  importOptions.cardConflict === opt.value
+                                    ? 'border-[#141414] bg-[#141414] text-[#F7F5F0]'
+                                    : 'border-[#DFD9CE] bg-white text-[#423E38] hover:border-[#141414]'
+                                }`}
+                              >
+                                <div className="text-[11px] font-semibold">{opt.label}</div>
+                                <div
+                                  className={`mt-0.5 text-[10px] ${
+                                    importOptions.cardConflict === opt.value
+                                      ? 'text-[#CFC9BE]'
+                                      : 'text-[#7A746B]'
+                                  }`}
+                                >
+                                  {opt.desc}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 設定還原勾選 */}
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-[#423E38]">
+                        <input
+                          type="checkbox"
+                          checked={importOptions.includeSettings}
+                          disabled={importingArchive}
+                          onChange={(e) =>
+                            handleUpdateImportOptions({ includeSettings: e.target.checked })
+                          }
+                          className="h-3.5 w-3.5 accent-[#141414]"
+                        />
+                        <span>
+                          一併還原可攜偏好設定（{archivePreview.summary.settings.keys.length} 項，其中{' '}
+                          {archivePreview.summary.settings.changedKeys.length} 項與目前不同）
+                        </span>
+                      </label>
+
+                      {/* 統計卡片 */}
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded border border-[#E5DFD3] bg-white p-2.5">
+                          <div className="text-[10px] text-[#6B665E]">活版卡片</div>
+                          <div className="mt-0.5 font-mono-tech text-sm font-semibold text-[#141414]">
+                            {archivePreview.summary.cards.total} 張
+                          </div>
+                          <div className="mt-1 space-y-0.5 font-mono-tech text-[10px] text-[#5E5952]">
+                            <div>
+                              +{archivePreview.summary.cards.create} 新增 · ~
+                              {archivePreview.summary.cards.update} 更新
+                            </div>
+                            <div>
+                              {archivePreview.summary.cards.duplicate > 0
+                                ? `+${archivePreview.summary.cards.duplicate} 副本 · `
+                                : ''}
+                              {archivePreview.summary.cards.skip} 略過
+                              {archivePreview.summary.cards.conflict > 0
+                                ? ` · ${archivePreview.summary.cards.conflict} 衝突`
+                                : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-[#E5DFD3] bg-white p-2.5">
+                          <div className="text-[10px] text-[#6B665E]">閱讀書摘</div>
+                          <div className="mt-0.5 font-mono-tech text-sm font-semibold text-[#141414]">
+                            {archivePreview.summary.readingNotes.total} 筆
+                          </div>
+                          <div className="mt-1 font-mono-tech text-[10px] text-[#5E5952]">
+                            +{archivePreview.summary.readingNotes.create} 新增 · ~
+                            {archivePreview.summary.readingNotes.update} 更新 ·{' '}
+                            {archivePreview.summary.readingNotes.skip} 略過
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-[#E5DFD3] bg-white p-2.5">
+                          <div className="text-[10px] text-[#6B665E]">圖片資產</div>
+                          <div className="mt-0.5 font-mono-tech text-sm font-semibold text-[#141414]">
+                            {archivePreview.summary.assets.total} 個
+                          </div>
+                          <div className="mt-1 font-mono-tech text-[10px] text-[#5E5952]">
+                            +{archivePreview.summary.assets.create} 新增 · ~
+                            {archivePreview.summary.assets.update} 補檔 ·{' '}
+                            {archivePreview.summary.assets.skip} 去重略過
+                          </div>
+                        </div>
+
+                        <div className="rounded border border-[#E5DFD3] bg-white p-2.5">
+                          <div className="text-[10px] text-[#6B665E]">可攜設定</div>
+                          <div className="mt-0.5 font-mono-tech text-sm font-semibold text-[#141414]">
+                            {archivePreview.summary.settings.willApply ? '將套用' : '不套用'}
+                          </div>
+                          <div className="mt-1 font-mono-tech text-[10px] text-[#5E5952]">
+                            變更 {archivePreview.summary.settings.changedKeys.length} /{' '}
+                            {archivePreview.summary.settings.keys.length} 項
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 卡片衝突清單 */}
+                      {archivePreview.cardConflicts.length > 0 && (
+                        <div className="rounded border border-[#E6D4B8] bg-[#FFFBF2] p-2.5">
+                          <div className="mb-1.5 text-[11px] font-semibold text-[#7A4B10]">
+                            偵測到 {archivePreview.cardConflicts.length} 張卡片 ID 衝突
+                          </div>
+                          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                            {archivePreview.cardConflicts.map((c) => (
+                              <div
+                                key={c.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#EFE3CC] bg-white px-2.5 py-1.5 text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-medium text-[#141414]">
+                                    {c.title}
+                                    {c.existingTitle !== c.title && (
+                                      <span className="ml-1 text-[#7A746B]">
+                                        （本機：{c.existingTitle}）
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="font-mono-tech text-[10px] text-[#8A847A]">
+                                    封存 {formatDateTimeLabel(c.incomingUpdatedAt)} · 本機{' '}
+                                    {formatDateTimeLabel(c.existingUpdatedAt)}
+                                  </div>
+                                </div>
+                                <span className="shrink-0 rounded bg-[#EFECE4] px-2 py-0.5 font-mono-tech text-[10px] font-medium text-[#423E38]">
+                                  {CONFLICT_RESOLUTION_LABEL[c.resolution]}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 警告訊息 */}
+                      {archivePreview.warnings.length > 0 && (
+                        <div
+                          className={`space-y-1 rounded border px-3 py-2 text-[11px] leading-relaxed ${
+                            importOptions.mode === 'replace'
+                              ? 'border-[#E5B4AA] bg-[#FDECE8] text-[#962E1B]'
+                              : 'border-[#E6D4B8] bg-[#FFFBF2] text-[#7A4B10]'
+                          }`}
+                        >
+                          {archivePreview.warnings.map((w, idx) => (
+                            <div key={idx} className="flex items-start gap-1.5">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <span>{w}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* 確認匯入列 */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-2.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#5E5952]">
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#2F6B48]" />
+                          <span>寫入前系統會強制自動備份目前 SQLite 資料庫</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={importingArchive}
+                            onClick={handleCancelArchiveImport}
+                            className="cursor-pointer rounded border border-[#D4CEC2] bg-white px-3 py-1.5 text-xs font-medium text-[#423E38] hover:border-[#141414] disabled:opacity-50"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            disabled={importingArchive || previewingArchive || !selectedArchiveFile}
+                            onClick={() => void handleConfirmArchiveImport()}
+                            className={`flex cursor-pointer items-center gap-1.5 rounded px-3.5 py-1.5 text-xs font-medium text-[#F7F5F0] transition disabled:opacity-50 ${
+                              importOptions.mode === 'replace'
+                                ? 'bg-[#962E1B] hover:bg-[#7A2415]'
+                                : 'bg-[#141414] hover:bg-[#2C2C2C]'
+                            }`}
+                          >
+                            {importingArchive ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {importingArchive
+                                ? '匯入中...'
+                                : importOptions.mode === 'replace'
+                                  ? '確認完整還原'
+                                  : '確認合併匯入'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </section>
 
                 {/* M2-4 人可讀匯出入口（預留 + 現有書摘匯出捷徑） */}

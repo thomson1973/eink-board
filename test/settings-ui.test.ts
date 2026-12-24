@@ -4,7 +4,7 @@ import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PREVIEW_DEVICES } from '../server/device/kobo-models.js';
 import { formatBytes, formatDateTimeLabel } from '../shared/format.js';
-import type { AppSettings, StorageOverview } from '../shared/types.js';
+import type { AppSettings, ArchivePreviewResult, StorageOverview } from '../shared/types.js';
 import { SETTINGS_TABS, SettingsModal, type SettingsTab } from '../web/src/components/SettingsModal.js';
 import { TopBar } from '../web/src/components/TopBar.js';
 
@@ -173,12 +173,64 @@ describe('Settings Formatters & UI Components', () => {
     assert.ok(emptyHtml.includes('目前尚無資料庫備份檔'));
   });
 
-  it('renders Transfer tab with M2-3/M2-4 placeholders and Notes export shortcut', () => {
+  it('renders Transfer tab with active M2-3 archive controls, M2-4 placeholder, and diff preview', () => {
     const html = renderSettingsModal('transfer');
-    assert.ok(html.includes('M2-3 即將推出'));
+    assert.ok(html.includes('format v1 · 跨版本可攜'));
     assert.ok(html.includes('M2-4 即將推出'));
     assert.ok(html.includes('匯出完整封存檔（.zip）'));
+    assert.ok(html.includes('匯入封存檔並預覽差異'));
     assert.ok(html.includes('前往書摘庫'));
+
+    const samplePreview: ArchivePreviewResult = {
+      manifest: {
+        formatVersion: 1,
+        appVersion: '0.1.0',
+        exportedAt: '2026-12-24T02:00:00.000Z',
+        schemaVersion: 1,
+        counts: { cards: 4, readingNotes: 3, assets: 2, settings: 5 },
+      },
+      options: {
+        mode: 'merge',
+        cardConflict: 'keep-newer',
+        includeSettings: true,
+      },
+      warnings: ['測試提醒訊息'],
+      currentCounts: { cards: 2, readingNotes: 1, assets: 1 },
+      summary: {
+        assets: { total: 2, create: 1, update: 0, skip: 1, conflict: 0, duplicate: 0 },
+        readingNotes: { total: 3, create: 2, update: 0, skip: 1, conflict: 0, duplicate: 0 },
+        cards: { total: 4, create: 2, update: 1, skip: 1, conflict: 1, duplicate: 0 },
+        settings: {
+          keys: ['defaultDeviceId', 'ejectAfterDeploy'],
+          changedKeys: ['defaultDeviceId'],
+          willApply: true,
+        },
+      },
+      cardConflicts: [
+        {
+          id: 'card-conflict-1',
+          title: '抹茶生乳捲（新版）',
+          templateId: 'recipe-kitchen',
+          incomingUpdatedAt: '2026-12-24T02:00:00.000Z',
+          existingTitle: '抹茶生乳捲（舊版）',
+          existingUpdatedAt: '2026-12-23T02:00:00.000Z',
+          resolution: 'update',
+          reason: '封存檔版本較新，將更新本機卡片',
+        },
+      ],
+    };
+
+    const previewHtml = renderSettingsModal('transfer', {
+      initialArchivePreview: samplePreview,
+    });
+    assert.ok(previewHtml.includes('匯入差異預覽（Dry-Run）'));
+    assert.ok(previewHtml.includes('安全合併（預設）'));
+    assert.ok(previewHtml.includes('完整還原（取代現有資料）'));
+    assert.ok(previewHtml.includes('卡片 ID 衝突處理策略'));
+    assert.ok(previewHtml.includes('偵測到 1 張卡片 ID 衝突'));
+    assert.ok(previewHtml.includes('抹茶生乳捲（新版）'));
+    assert.ok(previewHtml.includes('測試提醒訊息'));
+    assert.ok(previewHtml.includes('確認合併匯入'));
   });
 
   it('renders Sync tab reserved for v0.5.0 with disabled folder/frequency/conflict controls', () => {

@@ -226,3 +226,82 @@ export interface StorageOverview {
   directories: StorageDirectoryStats[];
   dbBackups: DbBackupRecord[];
 }
+
+export type ArchiveImportMode = 'merge' | 'replace';
+export type ArchiveCardConflictStrategy = 'keep-newer' | 'skip' | 'duplicate';
+
+export interface ArchiveImportOptions {
+  mode: ArchiveImportMode;
+  cardConflict: ArchiveCardConflictStrategy;
+  includeSettings: boolean;
+}
+
+export interface ArchiveManifest {
+  formatVersion: number;
+  appVersion: string;
+  exportedAt: string;
+  schemaVersion: number;
+  counts: {
+    cards: number;
+    readingNotes: number;
+    assets: number;
+    settings: number;
+  };
+}
+
+export interface ArchiveEntityDiffSummary {
+  total: number;
+  create: number;
+  update: number;
+  skip: number;
+  conflict: number;
+  duplicate: number;
+}
+
+export interface ArchiveCardConflictItem {
+  id: string;
+  title: string;
+  templateId: string;
+  incomingUpdatedAt: string;
+  existingTitle: string;
+  existingUpdatedAt: string;
+  resolution: 'update' | 'skip' | 'duplicate';
+  reason: string;
+}
+
+export interface ArchivePreviewResult {
+  manifest: ArchiveManifest;
+  options: ArchiveImportOptions;
+  warnings: string[];
+  currentCounts: {
+    cards: number;
+    readingNotes: number;
+    assets: number;
+  };
+  summary: {
+    assets: ArchiveEntityDiffSummary;
+    readingNotes: ArchiveEntityDiffSummary;
+    cards: ArchiveEntityDiffSummary;
+    settings: {
+      keys: string[];
+      changedKeys: string[];
+      willApply: boolean;
+    };
+  };
+  cardConflicts: ArchiveCardConflictItem[];
+}
+
+export interface ArchiveImportResult {
+  ok: true;
+  mode: ArchiveImportMode;
+  cardConflict: ArchiveCardConflictStrategy;
+  backup: DbBackupRecord | null;
+  manifest: ArchiveManifest;
+  warnings: string[];
+  applied: {
+    assets: { created: number; updated: number; skipped: number };
+    readingNotes: { created: number; updated: number; skipped: number };
+    cards: { created: number; updated: number; duplicated: number; skipped: number };
+    settings: { appliedKeys: string[] };
+  };
+}

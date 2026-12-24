@@ -81,6 +81,31 @@ function coerceSettingValue<K extends keyof AppSettings>(
   }
 }
 
+export function sanitizePortableSettingsPatch(input: Record<string, unknown>): {
+  patch: AppSettingsPatch;
+  ignoredKeys: string[];
+} {
+  const patch: AppSettingsPatch = {};
+  const ignoredKeys: string[] = [];
+  const portableSet = new Set<string>(PORTABLE_SETTING_KEYS);
+
+  for (const [key, rawValue] of Object.entries(input)) {
+    if (!portableSet.has(key)) {
+      ignoredKeys.push(key);
+      continue;
+    }
+    const typedKey = key as keyof AppSettings;
+    const coerced = coerceSettingValue(typedKey, rawValue);
+    if (coerced === undefined) {
+      ignoredKeys.push(key);
+      continue;
+    }
+    (patch as Record<keyof AppSettings, unknown>)[typedKey] = coerced;
+  }
+
+  return { patch, ignoredKeys };
+}
+
 export class SettingsRepo {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -108,7 +133,7 @@ export class SettingsRepo {
     return result;
   }
 
-  update(patch: AppSettingsPatch): AppSettings {
+  update(patch: AppSettingsPatch, options: { useTransaction?: boolean } = {}): AppSettings {
     const entries: Array<[string, string]> = [];
     for (const key of PORTABLE_SETTING_KEYS) {
       if (!(key in patch) || patch[key] === undefined) continue;
@@ -123,17 +148,24 @@ export class SettingsRepo {
       const stmt = this.db.prepare(
         'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       );
-      this.db.exec('BEGIN IMMEDIATE;');
+      const useTransaction = options.useTransaction !== false;
+      if (useTransaction) {
+        this.db.exec('BEGIN IMMEDIATE;');
+      }
       try {
         for (const [k, v] of entries) {
           stmt.run(k, v);
         }
-        this.db.exec('COMMIT;');
+        if (useTransaction) {
+          this.db.exec('COMMIT;');
+        }
       } catch (err) {
-        try {
-          this.db.exec('ROLLBACK;');
-        } catch {
-          // ignore secondary rollback failure
+        if (useTransaction) {
+          try {
+            this.db.exec('ROLLBACK;');
+          } catch {
+            // ignore secondary rollback failure
+          }
         }
         throw err;
       }

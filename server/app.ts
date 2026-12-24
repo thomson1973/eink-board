@@ -12,6 +12,7 @@ import { createNotesRoute } from './routes/notes.js';
 import { createRenderRoute } from './routes/render.js';
 import { createSettingsRoute } from './routes/settings.js';
 import { createTemplatesRoute } from './routes/templates.js';
+import { createTransferRoute } from './routes/transfer.js';
 
 const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -59,6 +60,7 @@ export function createApp(ctx: AppContext): Hono {
   app.route('/api/fonts', createFontsRoute(ctx));
   app.route('/api/notes', createNotesRoute(ctx));
   app.route('/api/settings', createSettingsRoute(ctx));
+  app.route('/api/transfer', createTransferRoute(ctx));
 
   // 託管建置後的靜態 Web UI（dist/web/）
   app.get('*', (c) => {

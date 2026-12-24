@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppSettings,
   AppSettingsPatch,
+  ArchiveImportResult,
   AssetRecord,
   CardRecord,
   ConnectedKoboDevice,
@@ -267,6 +268,58 @@ export function App() {
       setCreatingBackup(false);
     }
   }, [showToast]);
+
+  const handleArchiveImported = useCallback(
+    async (result: ArchiveImportResult) => {
+      try {
+        const [loadedCards, loadedAssets, loadedNotes, loadedSettings, overview] =
+          await Promise.all([
+            fetchCards(),
+            fetchAssets(),
+            fetchReadingNotes(),
+            fetchSettings().catch(() => null),
+            fetchStorageOverview().catch(() => null),
+          ]);
+
+        setCards(loadedCards);
+        setAssets(loadedAssets);
+        setReadingNotes(loadedNotes.notes);
+        setReadingBooks(loadedNotes.books);
+
+        if (loadedSettings) {
+          setAppSettings(loadedSettings);
+          setSelectedDeviceIdState(loadedSettings.defaultDeviceId);
+          setEjectAfterState(loadedSettings.ejectAfterDeploy);
+          saveUiStatePatch({
+            selectedDeviceId: loadedSettings.defaultDeviceId,
+            ejectAfter: loadedSettings.ejectAfterDeploy,
+            notesDefaultAlign: loadedSettings.notesDefaultAlign,
+            notesDefaultFrame: loadedSettings.notesDefaultFrame,
+          });
+        }
+        if (overview) {
+          setStorageOverview(overview);
+        }
+
+        const currId = navRef.current.cardId;
+        const resolved =
+          (currId ? loadedCards.find((c) => c.id === currId) : undefined) ??
+          loadedCards.find((c) => c.pinned) ??
+          loadedCards[0] ??
+          null;
+        navigate({ cardId: resolved?.id ?? null }, 'replace');
+
+        const { cards: c, readingNotes: n, assets: a } = result.applied;
+        showToast(
+          'ok',
+          `封存匯入完成（卡片 +${c.created}/~${c.updated}${c.duplicated > 0 ? `/副本 ${c.duplicated}` : ''}、書摘 +${n.created}/~${n.updated}、圖片 +${a.created}）`,
+        );
+      } catch (err) {
+        showToast('error', err instanceof Error ? err.message : '重新載入匯入資料失敗');
+      }
+    },
+    [navigate, showToast],
+  );
 
   const requestExpandTemplate = useCallback((templateId: TemplateId) => {
     setExpandTemplateRequest((prev) => ({ templateId, seq: (prev?.seq ?? 0) + 1 }));
@@ -948,6 +1001,8 @@ export function App() {
         onRefreshStorage={() => void refreshStorageOverview()}
         onCreateBackup={() => void handleCreateManualBackup()}
         onOpenNotesWorkspace={() => navigate({ workspace: 'notes' }, 'push')}
+        onArchiveImported={(result) => void handleArchiveImported(result)}
+        onNotify={(tone, message) => showToast(tone, message)}
       />
 
       <ConfirmDialog
