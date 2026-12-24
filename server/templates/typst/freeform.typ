@@ -1,0 +1,604 @@
+// 07 自由版型工作台（Freeform Studio）
+// 策展式自由組版引擎：延續 300 PPI Carta 實機校準（字級 >= 6.0pt、灰階 <= luma(120)）
+// 支援頁面框線／邊距／垂直對齊／頁首頁尾與 5 類積木垂直堆疊，並對未知積木安全降級
+
+#import "design-tokens.typ": *
+
+#let data = json(bytes(sys.inputs.data))
+#let device = data.device
+#let page-cfg = data.page
+#let blocks = data.blocks
+
+#let page-w = px-to-in(device.width, device.ppi)
+#let page-h = px-to-in(device.height, device.ppi)
+
+#let s = layout-scale(device)
+#let ts = type-scale(device)
+#let sw = calc.sqrt(s)
+
+#let frame-style = page-cfg.frame
+#let margin-preset = page-cfg.margin
+#let v-align = page-cfg.verticalAlign
+
+#let base-margin = if margin-preset == "compact" {
+  if frame-style == "none" { 14pt * s } else { 19pt * s }
+} else if margin-preset == "generous" {
+  34pt * s
+} else {
+  24pt * s
+}
+
+// ── 頁面框線繪製 ──
+#let draw-thin-frame() = {
+  let inset = 10pt * s
+  place(
+    center + horizon,
+    rect(
+      width: page-w - inset * 2,
+      height: page-h - inset * 2,
+      stroke: (paint: ink-black, thickness: 0.75pt * sw),
+    ),
+  )
+}
+
+#let draw-double-frame() = {
+  let outer = 8.5pt * s
+  let inner = 11.8pt * s
+  place(
+    center + horizon,
+    rect(
+      width: page-w - outer * 2,
+      height: page-h - outer * 2,
+      stroke: (paint: ink-black, thickness: 0.9pt * sw),
+    ),
+  )
+  place(
+    center + horizon,
+    rect(
+      width: page-w - inner * 2,
+      height: page-h - inner * 2,
+      stroke: (paint: ink-black, thickness: 0.45pt * sw),
+    ),
+  )
+}
+
+#let draw-corners-frame() = {
+  let inset = 10.5pt * s
+  let arm = 10.5pt * s
+  let inner-arm = 4.2pt * s
+  let inner-off = 13.5pt * s
+  let main-s = (paint: ink-black, thickness: 0.8pt * sw)
+  let sub-s = (paint: ink-secondary, thickness: 0.45pt * sw)
+
+  // 左上
+  place(top + left, dx: inset, dy: inset, line(length: arm, stroke: main-s))
+  place(top + left, dx: inset, dy: inset, line(angle: 90deg, length: arm, stroke: main-s))
+  place(top + left, dx: inner-off, dy: inner-off, line(length: inner-arm, stroke: sub-s))
+  place(top + left, dx: inner-off, dy: inner-off, line(angle: 90deg, length: inner-arm, stroke: sub-s))
+
+  // 右上
+  place(top + right, dx: -inset, dy: inset, line(length: arm, stroke: main-s))
+  place(top + right, dx: -inset, dy: inset, line(angle: 90deg, length: arm, stroke: main-s))
+  place(top + right, dx: -inner-off, dy: inner-off, line(length: inner-arm, stroke: sub-s))
+  place(top + right, dx: -inner-off, dy: inner-off, line(angle: 90deg, length: inner-arm, stroke: sub-s))
+
+  // 左下
+  place(bottom + left, dx: inset, dy: -inset, line(length: arm, stroke: main-s))
+  place(bottom + left, dx: inset, dy: -inset, line(angle: -90deg, length: arm, stroke: main-s))
+  place(bottom + left, dx: inner-off, dy: -inner-off, line(length: inner-arm, stroke: sub-s))
+  place(bottom + left, dx: inner-off, dy: -inner-off, line(angle: -90deg, length: inner-arm, stroke: sub-s))
+
+  // 右下
+  place(bottom + right, dx: -inset, dy: -inset, line(length: arm, stroke: main-s))
+  place(bottom + right, dx: -inset, dy: -inset, line(angle: -90deg, length: arm, stroke: main-s))
+  place(bottom + right, dx: -inner-off, dy: -inner-off, line(length: inner-arm, stroke: sub-s))
+  place(bottom + right, dx: -inner-off, dy: -inner-off, line(angle: -90deg, length: inner-arm, stroke: sub-s))
+}
+
+#let draw-notched-frame() = {
+  let inset = 11pt * s
+  let notch = 6.5pt * s
+  let line-s = (paint: ink-black, thickness: 0.65pt * sw)
+  let mask-sz = notch + 1.2pt * s
+
+  place(
+    center + horizon,
+    rect(
+      width: page-w - inset * 2,
+      height: page-h - inset * 2,
+      stroke: line-s,
+    ),
+  )
+
+  place(top + left, dx: inset - 0.8pt * s, dy: inset - 0.8pt * s, rect(width: mask-sz, height: mask-sz, fill: white, stroke: none))
+  place(top + left, dx: inset, dy: inset + notch, line(length: notch, stroke: line-s))
+  place(top + left, dx: inset + notch, dy: inset, line(angle: 90deg, length: notch, stroke: line-s))
+
+  place(top + right, dx: -(inset - 0.8pt * s), dy: inset - 0.8pt * s, rect(width: mask-sz, height: mask-sz, fill: white, stroke: none))
+  place(top + right, dx: -inset, dy: inset + notch, line(length: notch, stroke: line-s))
+  place(top + right, dx: -(inset + notch), dy: inset, line(angle: 90deg, length: notch, stroke: line-s))
+
+  place(bottom + left, dx: inset - 0.8pt * s, dy: -(inset - 0.8pt * s), rect(width: mask-sz, height: mask-sz, fill: white, stroke: none))
+  place(bottom + left, dx: inset, dy: -(inset + notch), line(length: notch, stroke: line-s))
+  place(bottom + left, dx: inset + notch, dy: -inset, line(angle: -90deg, length: notch, stroke: line-s))
+
+  place(bottom + right, dx: -(inset - 0.8pt * s), dy: -(inset - 0.8pt * s), rect(width: mask-sz, height: mask-sz, fill: white, stroke: none))
+  place(bottom + right, dx: -inset, dy: -(inset + notch), line(length: notch, stroke: line-s))
+  place(bottom + right, dx: -(inset + notch), dy: -inset, line(angle: -90deg, length: notch, stroke: line-s))
+}
+
+#set page(
+  width: page-w,
+  height: page-h,
+  margin: (
+    top: base-margin,
+    bottom: base-margin,
+    left: base-margin,
+    right: base-margin,
+  ),
+  fill: white,
+  background: {
+    if frame-style == "thin" {
+      draw-thin-frame()
+    } else if frame-style == "double" {
+      draw-double-frame()
+    } else if frame-style == "corners" {
+      draw-corners-frame()
+    } else if frame-style == "notched" {
+      draw-notched-frame()
+    }
+  },
+)
+
+#set text(
+  font: serif-fonts,
+  size: 8.8pt * ts,
+  fill: ink-black,
+  lang: "zh",
+  region: "tw",
+)
+
+// ── 共用映射輔助函式 ──
+#let to-h-align(a) = if a == "center" { center } else if a == "right" { right } else { left }
+
+#let to-font(f) = if f == "sans" {
+  sans-fonts
+} else if f == "mono" {
+  mono-fonts
+} else if f == "latin-serif" {
+  latin-serif
+} else {
+  serif-fonts
+}
+
+#let to-text-size(sz) = if sz == "xs" {
+  6.2pt * ts
+} else if sz == "sm" {
+  7.2pt * ts
+} else if sz == "lg" {
+  11.0pt * ts
+} else if sz == "xl" {
+  14.0pt * ts
+} else if sz == "2xl" {
+  18.5pt * ts
+} else {
+  8.8pt * ts
+}
+
+#let to-tone(t) = if t == "strong" {
+  ink-strong
+} else if t == "secondary" {
+  ink-secondary
+} else if t == "muted" {
+  ink-muted
+} else {
+  ink-black
+}
+
+#let to-list-size(sz) = if sz == "sm" {
+  7.0pt * ts
+} else if sz == "lg" {
+  9.8pt * ts
+} else {
+  8.2pt * ts
+}
+
+// ── 頁首／頁尾列 ──
+#let bar-has-content(bar) = (
+  bar.enabled and (bar.left != "" or bar.center != "" or bar.right != "" or bar.divider)
+)
+
+#let render-bar-row(bar) = {
+  let sty = content => text(
+    font: mono-fonts,
+    size: 6.0pt * ts,
+    weight: "bold",
+    tracking: 0.1em,
+    fill: ink-secondary,
+  )[#content]
+
+  if bar.left != "" or bar.center != "" or bar.right != "" {
+    if bar.center == "" {
+      grid(
+        columns: (1fr, auto),
+        column-gutter: 6pt * s,
+        align: (left + horizon, right + horizon),
+        if bar.left != "" { sty(bar.left) },
+        if bar.right != "" { sty(bar.right) },
+      )
+    } else if bar.left == "" and bar.right == "" {
+      align(center)[#sty(bar.center)]
+    } else {
+      grid(
+        columns: (1fr, auto, 1fr),
+        column-gutter: 6pt * s,
+        align: (left + horizon, center + horizon, right + horizon),
+        if bar.left != "" { sty(bar.left) },
+        sty(bar.center),
+        if bar.right != "" { sty(bar.right) },
+      )
+    }
+  }
+}
+
+// ── 各積木渲染器 ──
+#let render-text-block(blk) = {
+  let font-fam = to-font(blk.font)
+  let sz = to-text-size(blk.size)
+  let col = to-tone(blk.tone)
+  let ha = to-h-align(blk.align)
+  let leading = if blk.size in ("xl", "2xl") {
+    0.58em
+  } else if blk.font == "serif" {
+    0.72em
+  } else {
+    0.64em
+  }
+  let tracking = if blk.font == "mono" {
+    0.05em
+  } else if blk.size == "xs" {
+    0.08em
+  } else if blk.font == "serif" and blk.weight == "bold" {
+    0.04em
+  } else {
+    0em
+  }
+
+  let is-italic = blk.font == "latin-serif" and blk.at("italic", default: false)
+  let font-style = if is-italic { "italic" } else { "normal" }
+  let font-weight = if is-italic { "regular" } else { blk.weight }
+
+  block(width: 100%, below: 0pt)[
+    #align(ha)[
+      #par(leading: leading, spacing: 0.5em, justify: false)[
+        #text(
+          font: font-fam,
+          size: sz,
+          weight: font-weight,
+          style: font-style,
+          tracking: tracking,
+          fill: col,
+        )[#blk.content]
+      ]
+    ]
+  ]
+}
+
+#let render-divider-block(blk) = {
+  let pct = if blk.widthPct == 30 { 30% } else if blk.widthPct == 60 { 60% } else { 100% }
+  let ha = to-h-align(blk.align)
+
+  block(width: 100%, below: 0pt)[
+    #align(ha)[
+      #if blk.style == "dashed" [
+        #line(
+          length: pct,
+          stroke: (paint: ink-black, thickness: 0.5pt * sw, dash: (2.2pt * s, 2.2pt * s)),
+        )
+      ] else if blk.style == "double" [
+        #block(width: pct, below: 0pt)[
+          #line(length: 100%, stroke: (paint: ink-black, thickness: 0.85pt * sw))
+          #v(1.6pt * s)
+          #line(length: 100%, stroke: (paint: ink-black, thickness: 0.4pt * sw))
+        ]
+      ] else if blk.style == "ornament" [
+        #block(width: pct, below: 0pt)[
+          #grid(
+            columns: (1fr, auto, 1fr),
+            column-gutter: 6pt * s,
+            align: horizon,
+            line(length: 100%, stroke: (paint: ink-black, thickness: 0.55pt * sw)),
+            text(font: serif-fonts, size: 6.5pt * ts, fill: ink-black)[◆],
+            line(length: 100%, stroke: (paint: ink-black, thickness: 0.55pt * sw)),
+          )
+        ]
+      ] else [
+        #line(length: pct, stroke: (paint: ink-black, thickness: 0.75pt * sw))
+      ]
+    ]
+  ]
+}
+
+#let render-spacer-block(blk) = {
+  if blk.mode == "flex" {
+    v(1fr)
+  } else {
+    let h = calc.max(2, blk.heightPt)
+    v(h * 1pt * s)
+  }
+}
+
+#let render-list-block(blk) = {
+  let items = blk.items.filter(it => it.text.trim() != "")
+  if items.len() == 0 {
+    return none
+  }
+
+  let font-fam = to-font(blk.font)
+  let sz = to-list-size(blk.size)
+  let ha = to-h-align(blk.align)
+  let row-gap = if blk.size == "lg" { 5.5pt * s } else { 4.2pt * s }
+
+  block(width: 100%, below: 0pt)[
+    #for (idx, item) in items.enumerate() [
+      #let is-checked = blk.style == "checkbox" and item.at("checked", default: false)
+      #let text-col = if is-checked { ink-muted } else { ink-black }
+
+      #block(
+        width: 100%,
+        below: if idx < items.len() - 1 { row-gap } else { 0pt },
+      )[
+        #if blk.align == "left" [
+          #let marker-col = if blk.style == "number" { 15pt * ts } else if blk.style == "checkbox" { 11.5pt * ts } else { 9pt * ts }
+          #grid(
+            columns: (marker-col, 1fr),
+            column-gutter: 4pt * s,
+            align: (left + top, left + top),
+            if blk.style == "checkbox" [
+              #move(dy: 1pt * ts, box(
+                width: 7.8pt * ts,
+                height: 7.8pt * ts,
+                stroke: (paint: ink-black, thickness: 0.75pt * sw),
+                fill: if is-checked { ink-black } else { white },
+              )[
+                #if is-checked [
+                  #align(center + horizon, text(fill: white, size: 6.0pt * ts, weight: "bold")[✓])
+                ]
+              ])
+            ] else if blk.style == "number" [
+              #text(font: mono-fonts, size: calc.max(6.0pt * ts, sz * 0.85), weight: "bold", fill: ink-secondary)[
+                #(idx + 1).
+              ]
+            ] else [
+              #text(font: sans-fonts, size: sz, fill: ink-secondary)[•]
+            ],
+            par(leading: 0.56em, spacing: 0.35em, justify: false)[
+              #text(font: font-fam, size: sz, fill: text-col)[
+                #if is-checked [#strike[#item.text]] else [#item.text]
+              ]
+            ],
+          )
+        ] else [
+          #align(ha)[
+            #par(leading: 0.56em, spacing: 0.35em, justify: false)[
+              #if blk.style == "checkbox" [
+                #box(
+                  width: 7.2pt * ts,
+                  height: 7.2pt * ts,
+                  baseline: 12%,
+                  stroke: (paint: ink-black, thickness: 0.75pt * sw),
+                  fill: if is-checked { ink-black } else { white },
+                )[
+                  #if is-checked [
+                    #align(center + horizon, text(fill: white, size: 6.0pt * ts, weight: "bold")[✓])
+                  ]
+                ]
+                #h(4pt * s)
+              ] else if blk.style == "number" [
+                #text(font: mono-fonts, size: calc.max(6.0pt * ts, sz * 0.85), weight: "bold", fill: ink-secondary)[
+                  #(idx + 1).
+                ]
+                #h(3.5pt * s)
+              ] else [
+                #text(font: sans-fonts, size: sz, fill: ink-secondary)[•]
+                #h(3.5pt * s)
+              ]
+              #text(font: font-fam, size: sz, fill: text-col)[
+                #if is-checked [#strike[#item.text]] else [#item.text]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+}
+
+#let render-datetime-block(blk) = {
+  let resolved = blk.resolved
+  let ha = to-h-align(blk.align)
+
+  if resolved.raw == "" {
+    return none
+  }
+
+  block(width: 100%, below: 0pt)[
+    #if not resolved.valid [
+      #align(ha)[
+        #text(font: mono-fonts, size: 7.4pt * ts, fill: ink-strong)[#resolved.raw]
+      ]
+    ] else if blk.display == "calendar-hero" [
+      #if blk.align == "center" [
+        #align(center)[
+          #text(font: mono-fonts, size: 6.0pt * ts, weight: "bold", tracking: 0.14em, fill: ink-secondary)[
+            #upper(resolved.monthYear) · #upper(resolved.weekdayEn)
+          ]\
+          #v(1pt * s)
+          #text(font: latin-serif, size: 28pt * ts, weight: "bold", fill: ink-black)[#resolved.day]\
+          #v(1pt * s)
+          #text(font: serif-fonts, size: 8.6pt * ts, weight: "bold", fill: ink-black)[#resolved.dateZh]
+          #if resolved.time != "" [
+            \
+            #v(1.5pt * s)
+            #text(font: mono-fonts, size: 6.2pt * ts, tracking: 0.1em, fill: ink-secondary)[#resolved.time]
+          ]
+        ]
+      ] else if blk.align == "right" [
+        #grid(
+          columns: (1fr, auto),
+          column-gutter: 9pt * s,
+          align: (right + bottom, right + bottom),
+          [
+            #text(font: mono-fonts, size: 6.0pt * ts, weight: "bold", tracking: 0.12em, fill: ink-secondary)[
+              #upper(resolved.monthYear) · #upper(resolved.weekdayEn)
+            ]\
+            #v(1.5pt * s)
+            #text(font: serif-fonts, size: 8.8pt * ts, weight: "bold", fill: ink-black)[#resolved.dateZh]
+            #if resolved.time != "" [
+              \
+              #v(1.5pt * s)
+              #text(font: mono-fonts, size: 6.2pt * ts, tracking: 0.08em, fill: ink-secondary)[#resolved.time]
+            ]
+          ],
+          [
+            #text(font: latin-serif, size: 28pt * ts, weight: "bold", fill: ink-black)[#resolved.day]
+          ],
+        )
+      ] else [
+        #grid(
+          columns: (auto, 1fr),
+          column-gutter: 9pt * s,
+          align: (left + bottom, left + bottom),
+          [
+            #text(font: latin-serif, size: 28pt * ts, weight: "bold", fill: ink-black)[#resolved.day]
+          ],
+          [
+            #text(font: mono-fonts, size: 6.0pt * ts, weight: "bold", tracking: 0.12em, fill: ink-secondary)[
+              #upper(resolved.monthYear) · #upper(resolved.weekdayEn)
+            ]\
+            #v(1.5pt * s)
+            #text(font: serif-fonts, size: 8.8pt * ts, weight: "bold", fill: ink-black)[#resolved.dateZh]
+            #if resolved.time != "" [
+              \
+              #v(1.5pt * s)
+              #text(font: mono-fonts, size: 6.2pt * ts, tracking: 0.08em, fill: ink-secondary)[#resolved.time]
+            ]
+          ],
+        )
+      ]
+    ] else if blk.display == "inline-date" [
+      #align(ha)[
+        #text(font: mono-fonts, size: 7.6pt * ts, weight: "medium", tracking: 0.08em, fill: ink-strong)[
+          #resolved.dotDate
+        ]
+      ]
+    ] else if blk.display == "date-weekday" [
+      #align(ha)[
+        #text(font: serif-fonts, size: 8.4pt * ts, weight: "bold", tracking: 0.04em, fill: ink-black)[
+          #resolved.dotDate · #resolved.weekdayZh
+        ]
+      ]
+    ] else [
+      #align(ha)[
+        #text(font: mono-fonts, size: 7.6pt * ts, weight: "medium", tracking: 0.06em, fill: ink-black)[
+          #resolved.inlineText
+        ]
+      ]
+    ]
+  ]
+}
+
+#let render-unknown-block(blk) = {
+  block(
+    width: 100%,
+    below: 0pt,
+    stroke: (paint: ink-muted, thickness: 0.45pt * sw, dash: (2pt * s, 2pt * s)),
+    inset: (x: 6pt * s, y: 4pt * s),
+  )[
+    #align(center)[
+      #text(font: mono-fonts, size: 6.0pt * ts, tracking: 0.08em, fill: ink-muted)[
+        UNSUPPORTED BLOCK · #upper(str(blk.type))
+      ]
+    ]
+  ]
+}
+
+// ── 過濾可見積木 ──
+#let is-visible-block(blk) = {
+  if blk.type == "text" {
+    blk.content.trim() != ""
+  } else if blk.type == "list" {
+    blk.items.any(it => it.text.trim() != "")
+  } else if blk.type == "datetime" {
+    blk.isoDate.trim() != ""
+  } else {
+    true
+  }
+}
+
+#let visible-blocks = blocks.filter(is-visible-block)
+#let has-flex-spacer = visible-blocks.any(b => b.type == "spacer" and b.at("mode", default: "fixed") == "flex")
+#let header-active = bar-has-content(page-cfg.header)
+#let footer-active = bar-has-content(page-cfg.footer)
+
+// ── 頂部頁首槽 ──
+#if header-active [
+  #block(width: 100%, below: 0pt)[
+    #set par(spacing: 0pt)
+    #render-bar-row(page-cfg.header)
+    #if page-cfg.header.divider [
+      #v(4.5pt * s)
+      #line(length: 100%, stroke: (paint: ink-black, thickness: 0.7pt * sw))
+    ]
+  ]
+  #v(8pt * s)
+]
+
+// ── 垂直對齊上方推開空間 ──
+#if v-align == "middle" or v-align == "bottom" [
+  #v(1fr)
+]
+
+// ── 主積木堆疊區 ──
+#for (idx, blk) in visible-blocks.enumerate() [
+  #if blk.type == "text" {
+    render-text-block(blk)
+  } else if blk.type == "divider" {
+    render-divider-block(blk)
+  } else if blk.type == "spacer" {
+    render-spacer-block(blk)
+  } else if blk.type == "list" {
+    render-list-block(blk)
+  } else if blk.type == "datetime" {
+    render-datetime-block(blk)
+  } else {
+    render-unknown-block(blk)
+  }
+
+  #if idx < visible-blocks.len() - 1 {
+    let next-blk = visible-blocks.at(idx + 1)
+    if blk.type != "spacer" and next-blk.type != "spacer" {
+      v(6.5pt * s)
+    }
+  }
+]
+
+// ── 垂直對齊下方推開空間 ──
+#if v-align == "middle" [
+  #v(1fr)
+] else if v-align == "top" and footer-active and not has-flex-spacer [
+  #v(1fr)
+]
+
+// ── 底部頁尾槽 ──
+#if footer-active [
+  #v(8pt * s)
+  #block(width: 100%, below: 0pt)[
+    #set par(spacing: 0pt)
+    #if page-cfg.footer.divider [
+      #line(length: 100%, stroke: (paint: ink-black, thickness: 0.7pt * sw))
+      #v(4.5pt * s)
+    ]
+    #render-bar-row(page-cfg.footer)
+  ]
+]

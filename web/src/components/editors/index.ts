@@ -3,6 +3,7 @@ import type { TemplateId } from '../../../../shared/types';
 import { BotanicalPosterEditor } from './BotanicalPosterEditor';
 import type { TemplateEditorProps } from './editor-styles';
 import { FocusEditor } from './FocusEditor';
+import { FreeformEditor } from './FreeformEditor';
 import { GalleryPosterEditor } from './GalleryPosterEditor';
 import { MarketReceiptEditor } from './MarketReceiptEditor';
 import { ReadingExcerptEditor } from './ReadingExcerptEditor';
@@ -12,6 +13,7 @@ export { AssetPickerPanel, type AssetDitherSettings, type AssetPickerPanelProps 
 export { BotanicalPosterEditor } from './BotanicalPosterEditor';
 export { inputBaseCls, inputCls, labelCls, type TemplateEditorProps } from './editor-styles';
 export { FocusEditor } from './FocusEditor';
+export { FreeformEditor } from './FreeformEditor';
 export { GalleryPosterEditor } from './GalleryPosterEditor';
 export { MarketReceiptEditor } from './MarketReceiptEditor';
 export { ReadingExcerptEditor } from './ReadingExcerptEditor';
@@ -24,4 +26,5 @@ export const TEMPLATE_EDITOR_MAP: Record<TemplateId, ComponentType<TemplateEdito
   'gallery-poster': GalleryPosterEditor,
   'botanical-poster': BotanicalPosterEditor,
   'reading-excerpt': ReadingExcerptEditor,
+  freeform: FreeformEditor,
 };

@@ -1,18 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { TemplateId } from '../../shared/types.js';
+import { TEMPLATE_IDS, type TemplateId } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import { getDeviceById } from '../device/kobo-models.js';
 
 const previewRequestSchema = z.object({
-  templateId: z.enum([
-    'recipe-kitchen',
-    'focus-card',
-    'market-receipt',
-    'gallery-poster',
-    'botanical-poster',
-    'reading-excerpt',
-  ]),
+  templateId: z.enum(TEMPLATE_IDS),
   deviceId: z.string().optional(),
   data: z.record(z.unknown()).default({}),
   assetId: z.string().nullable().optional(),

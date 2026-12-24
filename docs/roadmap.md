@@ -35,7 +35,7 @@
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
 | **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 已發行 | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
-| **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 進行中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
+| **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 已完成（待發行） | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
 | **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
 | **Backlog** | 遠期評估項目 | 暫緩／視需求 | 自由版型 Preset、模板轉換、Google Drive OAuth 直連（Tier 3） |
@@ -132,7 +132,8 @@
   - 抽出共用的影像上傳／資產快選／刪除確認面板（`AssetPickerPanel.tsx`），供現有影像模板與未來自由版型圖片積木共用。
 - **驗收條件**：純重構、零功能回歸，`npm run typecheck && npm run build && npm test` 通過。
 
-### `M3-2`：自由版型核心引擎、Typst 積木渲染與編輯器（Phase 1）
+### `M3-2`：自由版型核心引擎、Typst 積木渲染與編輯器（Phase 1）（已完成）
+- **狀態**：已完成（新增 `shared/freeform.ts` 型別輔助／日期格式化／3 組起始範本、統一 `TEMPLATE_IDS`、註冊 `freeform` 模板與寬鬆降級 `freeformCardSchema`、實作 `server/templates/typst/freeform.typ`、補齊 Markdown/HTML/PDF 人可讀匯出、新增 `FreeformEditor.tsx` 並接線至 `TEMPLATE_EDITOR_MAP`/`Sidebar`/`TemplatePicker`，`test/freeform.test.ts` 與既有的 12 個測試套件共 81 項測試全數通過）。
 - **目標**：新增 `freeform` 模板，讓使用者透過垂直堆疊積木自由組版，同時保留單頁溢位警示與 300 PPI 閱讀品質護欄。
 - **資料模型設計**（存入 `cards.data_json`，無需改動 SQLite DDL）：
   ```ts

@@ -1,23 +1,14 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import type { ConnectedKoboDevice, TemplateId } from '../../shared/types.js';
+import { TEMPLATE_IDS, type ConnectedKoboDevice, type TemplateId } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import type { EjectResult } from '../device/kobo-sync.js';
 
 const deploySchema = z.object({
   mode: z.enum(['single', 'deck']).default('single'),
   cardId: z.string().optional(),
-  templateId: z
-    .enum([
-      'recipe-kitchen',
-      'focus-card',
-      'market-receipt',
-      'gallery-poster',
-      'botanical-poster',
-      'reading-excerpt',
-    ])
-    .optional(),
+  templateId: z.enum(TEMPLATE_IDS).optional(),
   title: z.string().optional(),
   data: z.record(z.unknown()).optional(),
   assetId: z.string().nullable().optional(),

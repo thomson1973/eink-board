@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { listTemplateMetas } from '../server/templates/registry.js';
 import type { AssetRecord, CardRecord, TemplateMeta } from '../shared/types.js';
 import { CardEditor } from '../web/src/components/CardEditor.js';
+import { TemplatePicker } from '../web/src/components/TemplatePicker.js';
 import { AssetPickerPanel, TEMPLATE_EDITOR_MAP } from '../web/src/components/editors/index.js';
 
 // tsx 預設採 classic JSX transform，需於測試環境注入全域 React
@@ -67,7 +68,7 @@ describe('CardEditor Modular Refactor (M3-1)', () => {
     }
   });
 
-  it('renders CardEditor cleanly for all 6 templates with template-specific controls', () => {
+  it('renders CardEditor cleanly for all 7 templates with template-specific controls', () => {
     const expectedLabels: Record<string, string[]> = {
       'recipe-kitchen': ['料理名稱', '食材清單', '速查步驟', '底部重點提示（TIP）'],
       'focus-card': ['日期大數字', '今日主題意圖（INTENTION）', '核心焦點', '下方備忘'],
@@ -91,6 +92,12 @@ describe('CardEditor Modular Refactor (M3-1)', () => {
         '主文字體（書名維持細明體落款）',
         '劃線原文（QUOTE）',
         '書名（自動加上《》）',
+      ],
+      freeform: [
+        '起始範本（快速起手）',
+        '頁面設定（框線、邊距、對齊與頁首頁尾）',
+        '積木清單',
+        '＋ 新增積木',
       ],
     };
 
@@ -240,5 +247,24 @@ describe('CardEditor Modular Refactor (M3-1)', () => {
     );
 
     assert.ok(htmlCustomRefs.includes('目前有 2 張卡片正在使用此圖片'));
+  });
+
+  it('renders TemplatePicker modal with viewport max-height and contained vertical scroll for all 7 templates', () => {
+    const html = renderToStaticMarkup(
+      createElement(TemplatePicker, {
+        open: true,
+        templates,
+        onSelect: () => {},
+        onClose: () => {},
+      }),
+    );
+
+    assert.ok(html.includes('role="dialog"'));
+    assert.ok(html.includes('max-h-[min(90vh,780px)]'));
+    assert.ok(html.includes('overflow-y-auto'));
+    assert.ok(html.includes('overscroll-contain'));
+    for (const tpl of templates) {
+      assert.ok(html.includes(tpl.name), `Expected template "${tpl.name}" in TemplatePicker`);
+    }
   });
 });

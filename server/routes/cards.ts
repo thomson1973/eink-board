@@ -1,17 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { CardKind, TemplateId } from '../../shared/types.js';
+import { TEMPLATE_IDS, type CardKind, type TemplateId } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import { getTemplatePlugin } from '../templates/registry.js';
 
-const templateIdEnum = z.enum([
-  'recipe-kitchen',
-  'focus-card',
-  'market-receipt',
-  'gallery-poster',
-  'botanical-poster',
-  'reading-excerpt',
-]);
+const templateIdEnum = z.enum(TEMPLATE_IDS);
 
 const createCardSchema = z.object({
   kind: z.enum(['library', 'memo']).default('library'),

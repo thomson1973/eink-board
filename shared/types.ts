@@ -1,12 +1,125 @@
 export type CardKind = 'library' | 'memo';
 
-export type TemplateId =
-  | 'recipe-kitchen'
-  | 'focus-card'
-  | 'market-receipt'
-  | 'gallery-poster'
-  | 'botanical-poster'
-  | 'reading-excerpt';
+export const TEMPLATE_IDS = [
+  'recipe-kitchen',
+  'focus-card',
+  'market-receipt',
+  'gallery-poster',
+  'botanical-poster',
+  'reading-excerpt',
+  'freeform',
+] as const;
+
+export type TemplateId = (typeof TEMPLATE_IDS)[number];
+
+export type FreeformFrame = 'none' | 'thin' | 'double' | 'corners' | 'notched';
+export type FreeformMargin = 'compact' | 'normal' | 'generous';
+export type FreeformVerticalAlign = 'top' | 'middle' | 'bottom';
+export type FreeformAlign = 'left' | 'center' | 'right';
+export type FreeformTextFont = 'serif' | 'sans' | 'mono' | 'latin-serif';
+export type FreeformTextWeight = 'regular' | 'medium' | 'bold';
+export type FreeformTextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+export type FreeformTextTone = 'black' | 'strong' | 'secondary' | 'muted';
+export type FreeformDividerStyle = 'solid' | 'dashed' | 'double' | 'ornament';
+export type FreeformDividerWidth = 30 | 60 | 100;
+export type FreeformSpacerMode = 'fixed' | 'flex';
+export type FreeformListStyle = 'bullet' | 'number' | 'checkbox';
+export type FreeformListFont = 'serif' | 'sans' | 'mono';
+export type FreeformListSize = 'sm' | 'md' | 'lg';
+export type FreeformDateTimeDisplay =
+  | 'calendar-hero'
+  | 'inline-date'
+  | 'date-weekday'
+  | 'datetime';
+
+export interface FreeformBarConfig {
+  enabled: boolean;
+  left: string;
+  center: string;
+  right: string;
+  divider: boolean;
+}
+
+export interface FreeformPageConfig {
+  frame: FreeformFrame;
+  margin: FreeformMargin;
+  verticalAlign: FreeformVerticalAlign;
+  header: FreeformBarConfig;
+  footer: FreeformBarConfig;
+}
+
+export interface FreeformTextBlock {
+  id: string;
+  type: 'text';
+  content: string;
+  font: FreeformTextFont;
+  weight: FreeformTextWeight;
+  italic?: boolean;
+  size: FreeformTextSize;
+  tone: FreeformTextTone;
+  align: FreeformAlign;
+}
+
+export interface FreeformDividerBlock {
+  id: string;
+  type: 'divider';
+  style: FreeformDividerStyle;
+  widthPct: FreeformDividerWidth;
+  align: FreeformAlign;
+}
+
+export interface FreeformSpacerBlock {
+  id: string;
+  type: 'spacer';
+  mode: FreeformSpacerMode;
+  heightPt: number;
+}
+
+export interface FreeformListItem {
+  text: string;
+  checked?: boolean;
+}
+
+export interface FreeformListBlock {
+  id: string;
+  type: 'list';
+  style: FreeformListStyle;
+  font: FreeformListFont;
+  size: FreeformListSize;
+  align: FreeformAlign;
+  items: FreeformListItem[];
+}
+
+export interface FreeformDateTimeBlock {
+  id: string;
+  type: 'datetime';
+  isoDate: string;
+  display: FreeformDateTimeDisplay;
+  align: FreeformAlign;
+}
+
+export interface FreeformUnknownBlock {
+  id: string;
+  type: string;
+  [key: string]: unknown;
+}
+
+export type FreeformKnownBlock =
+  | FreeformTextBlock
+  | FreeformDividerBlock
+  | FreeformSpacerBlock
+  | FreeformListBlock
+  | FreeformDateTimeBlock;
+
+export type FreeformKnownBlockType = FreeformKnownBlock['type'];
+
+export type FreeformBlock = FreeformKnownBlock | FreeformUnknownBlock;
+
+export interface FreeformCardData {
+  schemaVersion: number;
+  page: FreeformPageConfig;
+  blocks: FreeformBlock[];
+}
 
 export type ReadingNoteType = 'highlight' | 'note' | 'dogear';
 export type ExcerptAlign = 'left' | 'center';

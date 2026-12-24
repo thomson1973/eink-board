@@ -1,7 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import type { CardRecord, ReadingNoteRecord, TemplateId } from '../../shared/types.js';
+import { formatFreeformDateTime } from '../../shared/freeform.js';
+import type {
+  CardRecord,
+  FreeformCardData,
+  FreeformDateTimeBlock,
+  FreeformDividerBlock,
+  FreeformListBlock,
+  FreeformSpacerBlock,
+  FreeformTextBlock,
+  ReadingNoteRecord,
+  TemplateId,
+} from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import { DEFAULT_DEVICE } from '../device/kobo-models.js';
 import { getTemplatePlugin, TEMPLATE_PLUGINS } from '../templates/registry.js';
@@ -13,6 +24,7 @@ const TEMPLATE_FOLDER_ORDER: Record<TemplateId, { order: number; folder: string;
   'gallery-poster': { order: 4, folder: '04-攝影海報', label: '藝廊展覽攝影海報' },
   'botanical-poster': { order: 5, folder: '05-季節金句', label: '季節插畫金句海報' },
   'reading-excerpt': { order: 6, folder: '06-活版書摘', label: '活版書摘筆記卡' },
+  freeform: { order: 7, folder: '07-自由版型', label: '自由版型工作台' },
 };
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -554,6 +566,97 @@ export function renderCardMarkdown(
         lines.push('## 個人筆記');
         lines.push('');
         lines.push(note);
+      }
+      break;
+    }
+
+    case 'freeform': {
+      const ff = data as unknown as FreeformCardData;
+      const page = ff.page;
+      const blocks = Array.isArray(ff.blocks) ? ff.blocks : [];
+
+      lines.push(`# ${card.title || '未命名自由版型'}`);
+
+      if (page?.header?.enabled) {
+        const headerParts = [page.header.left, page.header.center, page.header.right]
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (headerParts.length > 0) {
+          lines.push('');
+          lines.push(`*${headerParts.join(' · ')}*`);
+        }
+      }
+
+      for (const blk of blocks) {
+        switch (blk.type) {
+          case 'text': {
+            const tb = blk as FreeformTextBlock;
+            const content = tb.content.trim();
+            if (!content) break;
+            const isItalic = tb.font === 'latin-serif' && Boolean(tb.italic);
+            lines.push('');
+            if ((tb.size === 'xl' || tb.size === '2xl') && !content.includes('\n')) {
+              lines.push(`## ${isItalic ? `*${content}*` : content}`);
+            } else if (isItalic) {
+              lines.push(
+                content
+                  .split(/\r?\n/)
+                  .map((line) => (line.trim() ? `*${line}*` : ''))
+                  .join('\n'),
+              );
+            } else {
+              lines.push(content);
+            }
+            break;
+          }
+          case 'divider': {
+            lines.push('');
+            lines.push('---');
+            break;
+          }
+          case 'spacer':
+            break;
+          case 'list': {
+            const lb = blk as FreeformListBlock;
+            const items = (lb.items ?? []).filter((it) => it.text?.trim());
+            if (items.length === 0) break;
+            lines.push('');
+            items.forEach((item, idx) => {
+              const text = item.text.trim();
+              if (lb.style === 'checkbox') {
+                lines.push(`- [${item.checked ? 'x' : ' '}] ${text}`);
+              } else if (lb.style === 'number') {
+                lines.push(`${idx + 1}. ${text}`);
+              } else {
+                lines.push(`- ${text}`);
+              }
+            });
+            break;
+          }
+          case 'datetime': {
+            const dt = blk as FreeformDateTimeBlock;
+            const resolved = formatFreeformDateTime(dt.isoDate, dt.display);
+            if (!resolved.inlineText) break;
+            lines.push('');
+            lines.push(`**${resolved.inlineText}**`);
+            break;
+          }
+          default: {
+            lines.push('');
+            lines.push(`<!-- unsupported freeform block: ${blk.type} -->`);
+            break;
+          }
+        }
+      }
+
+      if (page?.footer?.enabled) {
+        const footerParts = [page.footer.left, page.footer.center, page.footer.right]
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (footerParts.length > 0) {
+          lines.push('');
+          lines.push(`<sub>${footerParts.join(' · ')}</sub>`);
+        }
       }
       break;
     }
@@ -1106,6 +1209,53 @@ body {
   font-size: 11px;
   color: var(--ink-muted);
 }
+.freeform-canvas {
+  padding: 24px 26px;
+  background: var(--surface-tint);
+  border: 1px solid var(--rule);
+}
+.freeform-canvas.frame-thin { border: 1px solid var(--ink); background: #ffffff; }
+.freeform-canvas.frame-double { border: 3px double var(--ink); background: #ffffff; }
+.freeform-canvas.frame-corners,
+.freeform-canvas.frame-notched { border: 1px solid var(--ink); background: #ffffff; }
+.freeform-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+}
+.freeform-bar.header-divider { border-bottom: 1px solid var(--ink); padding-bottom: 8px; margin-bottom: 14px; }
+.freeform-bar.footer-divider { border-top: 1px solid var(--ink); padding-top: 8px; margin-top: 14px; }
+.freeform-blocks { display: flex; flex-direction: column; gap: 10px; }
+.freeform-text { margin: 0; white-space: pre-line; line-height: 1.65; }
+.freeform-divider { border: none; margin: 6px 0; }
+.freeform-divider-ornament {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink);
+}
+.freeform-divider-ornament::before,
+.freeform-divider-ornament::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--ink);
+}
+.freeform-list { margin: 0; padding: 0; list-style: none; }
+.freeform-list li { margin: 4px 0; }
+.freeform-calendar-hero { display: inline-flex; align-items: baseline; gap: 12px; }
+.freeform-calendar-day { font-size: 38px; line-height: 1; font-weight: 700; }
+.freeform-unsupported {
+  border: 1px dashed var(--rule);
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  text-align: center;
+}
 @media print {
   html, body { background: #ffffff; padding: 0; }
   .print-btn, .toc { display: none; }
@@ -1405,6 +1555,177 @@ export function renderCardHtmlArticle(
           ${quote ? `<blockquote class="excerpt-quote">${escapeHtml(quote)}</blockquote>` : `<h2 class="card-title">${escapeHtml(card.title || '活版書摘卡')}</h2>`}
           ${note ? `<div class="callout-box" style="text-align:left">${escapeHtml(note).replace(/\r?\n/g, '<br />')}</div>` : ''}
           ${sourceLine ? `<div class="excerpt-colophon">${escapeHtml(sourceLine)}</div>` : ''}
+        </div>
+      `;
+      break;
+    }
+
+    case 'freeform': {
+      const ff = data as unknown as FreeformCardData;
+      const page = ff.page;
+      const blocks = Array.isArray(ff.blocks) ? ff.blocks : [];
+
+      const renderBarHtml = (
+        bar: FreeformCardData['page']['header'] | undefined,
+        cls: string,
+      ): string => {
+        if (!bar?.enabled) return '';
+        const hasText = Boolean(bar.left.trim() || bar.center.trim() || bar.right.trim());
+        if (!hasText && !bar.divider) return '';
+        return `<div class="freeform-bar mono ${bar.divider ? cls : ''}">
+          <span>${escapeHtml(bar.left.trim())}</span>
+          <span>${escapeHtml(bar.center.trim())}</span>
+          <span>${escapeHtml(bar.right.trim())}</span>
+        </div>`;
+      };
+
+      const textSizePx: Record<string, string> = {
+        xs: '11px',
+        sm: '13px',
+        md: '15px',
+        lg: '19px',
+        xl: '23px',
+        '2xl': '29px',
+      };
+      const textWeightCss: Record<string, string> = {
+        regular: '400',
+        medium: '500',
+        bold: '700',
+      };
+      const textToneCss: Record<string, string> = {
+        black: 'var(--ink)',
+        strong: '#292929',
+        secondary: 'var(--ink-soft)',
+        muted: 'var(--ink-muted)',
+      };
+      const fontClassOf = (font: string): string => {
+        if (font === 'sans') return 'sans';
+        if (font === 'mono') return 'mono';
+        return '';
+      };
+
+      const blockHtmlParts: string[] = [];
+      for (const blk of blocks) {
+        switch (blk.type) {
+          case 'text': {
+            const tb = blk as FreeformTextBlock;
+            if (!tb.content.trim()) break;
+            const cls = ['freeform-text', fontClassOf(tb.font)].filter(Boolean).join(' ');
+            const isItalic = tb.font === 'latin-serif' && Boolean(tb.italic);
+            const style = [
+              `font-size:${textSizePx[tb.size] ?? '15px'}`,
+              `font-weight:${isItalic ? '400' : (textWeightCss[tb.weight] ?? '400')}`,
+              isItalic ? 'font-style:italic' : '',
+              `color:${textToneCss[tb.tone] ?? 'var(--ink)'}`,
+              `text-align:${tb.align}`,
+            ]
+              .filter(Boolean)
+              .join(';');
+            blockHtmlParts.push(`<p class="${cls}" style="${style}">${escapeHtml(tb.content)}</p>`);
+            break;
+          }
+          case 'divider': {
+            const db = blk as FreeformDividerBlock;
+            const marginCss =
+              db.align === 'center'
+                ? 'margin-left:auto;margin-right:auto'
+                : db.align === 'right'
+                  ? 'margin-left:auto;margin-right:0'
+                  : 'margin-left:0;margin-right:auto';
+            if (db.style === 'ornament') {
+              blockHtmlParts.push(
+                `<div class="freeform-divider-ornament" style="width:${db.widthPct}%;${marginCss}">◆</div>`,
+              );
+            } else {
+              const borderStyle =
+                db.style === 'dashed'
+                  ? '1px dashed var(--ink)'
+                  : db.style === 'double'
+                    ? '3px double var(--ink)'
+                    : '1px solid var(--ink)';
+              blockHtmlParts.push(
+                `<hr class="freeform-divider" style="width:${db.widthPct}%;border-top:${borderStyle};${marginCss}" />`,
+              );
+            }
+            break;
+          }
+          case 'spacer': {
+            const sb = blk as FreeformSpacerBlock;
+            const h = sb.mode === 'flex' ? 24 : Math.max(4, Math.min(80, sb.heightPt));
+            blockHtmlParts.push(`<div style="height:${h}px" aria-hidden="true"></div>`);
+            break;
+          }
+          case 'list': {
+            const lb = blk as FreeformListBlock;
+            const items = (lb.items ?? []).filter((it) => it.text?.trim());
+            if (items.length === 0) break;
+            const listSizePx = lb.size === 'sm' ? '13px' : lb.size === 'lg' ? '17px' : '15px';
+            const cls = ['freeform-list', fontClassOf(lb.font)].filter(Boolean).join(' ');
+            const liHtml = items
+              .map((it, idx) => {
+                const marker =
+                  lb.style === 'checkbox'
+                    ? `<span class="mono">${it.checked ? '☑' : '☐'}</span> `
+                    : lb.style === 'number'
+                      ? `<span class="mono" style="color:var(--ink-muted)">${idx + 1}.</span> `
+                      : '• ';
+                const textHtml =
+                  lb.style === 'checkbox' && it.checked
+                    ? `<span class="task-done">${escapeHtml(it.text.trim())}</span>`
+                    : escapeHtml(it.text.trim());
+                return `<li>${marker}${textHtml}</li>`;
+              })
+              .join('');
+            blockHtmlParts.push(
+              `<ul class="${cls}" style="font-size:${listSizePx};text-align:${lb.align}">${liHtml}</ul>`,
+            );
+            break;
+          }
+          case 'datetime': {
+            const dt = blk as FreeformDateTimeBlock;
+            const resolved = formatFreeformDateTime(dt.isoDate, dt.display);
+            if (!resolved.raw) break;
+            if (resolved.valid && dt.display === 'calendar-hero') {
+              blockHtmlParts.push(`
+                <div style="text-align:${dt.align}">
+                  <div class="freeform-calendar-hero">
+                    <span class="freeform-calendar-day">${escapeHtml(resolved.day)}</span>
+                    <div style="text-align:left">
+                      <div class="mono" style="font-size:11px;color:var(--ink-muted)">${escapeHtml(`${resolved.monthYear} · ${resolved.weekdayEn}`)}</div>
+                      <div style="font-size:16px;font-weight:700">${escapeHtml(resolved.dateZh)}</div>
+                    </div>
+                  </div>
+                </div>
+              `);
+            } else {
+              const cls = dt.display === 'date-weekday' ? '' : 'mono';
+              blockHtmlParts.push(
+                `<div class="${cls}" style="text-align:${dt.align};font-size:14px;font-weight:600">${escapeHtml(resolved.inlineText)}</div>`,
+              );
+            }
+            break;
+          }
+          default: {
+            blockHtmlParts.push(
+              `<div class="freeform-unsupported mono">UNSUPPORTED BLOCK · ${escapeHtml(blk.type)}</div>`,
+            );
+            break;
+          }
+        }
+      }
+
+      const frameCls = page?.frame && page.frame !== 'none' ? ` frame-${escapeHtml(page.frame)}` : '';
+      bodyHtml = `
+        <div class="freeform-canvas${frameCls}">
+          ${renderBarHtml(page?.header, 'header-divider')}
+          <div class="freeform-blocks">
+            ${
+              blockHtmlParts.length > 0
+                ? blockHtmlParts.join('\n')
+                : `<p class="freeform-text" style="color:var(--ink-muted)">${escapeHtml(card.title || '空白自由版型')}</p>`
+            }
+          </div>
+          ${renderBarHtml(page?.footer, 'footer-divider')}
         </div>
       `;
       break;

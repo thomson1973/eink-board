@@ -1,0 +1,420 @@
+import {
+  formatDotDate,
+  formatFocusCardDate,
+  getDateParts,
+  pad2,
+  parseReceiptDateTime,
+  WEEKDAYS_ZH,
+} from './date-format.js';
+import type {
+  FreeformBarConfig,
+  FreeformBlock,
+  FreeformCardData,
+  FreeformDateTimeBlock,
+  FreeformDateTimeDisplay,
+  FreeformDividerBlock,
+  FreeformKnownBlock,
+  FreeformKnownBlockType,
+  FreeformListBlock,
+  FreeformPageConfig,
+  FreeformSpacerBlock,
+  FreeformTextBlock,
+} from './types.js';
+
+export const KNOWN_FREEFORM_BLOCK_TYPES = new Set<FreeformKnownBlockType>([
+  'text',
+  'divider',
+  'spacer',
+  'list',
+  'datetime',
+]);
+
+export function isKnownFreeformBlock(block: FreeformBlock): block is FreeformKnownBlock {
+  return KNOWN_FREEFORM_BLOCK_TYPES.has(block.type as FreeformKnownBlockType);
+}
+
+export function createDefaultFreeformBar(overrides: Partial<FreeformBarConfig> = {}): FreeformBarConfig {
+  return {
+    enabled: false,
+    left: '',
+    center: '',
+    right: '',
+    divider: false,
+    ...overrides,
+  };
+}
+
+export function createDefaultFreeformPage(
+  overrides: Partial<Omit<FreeformPageConfig, 'header' | 'footer'>> & {
+    header?: Partial<FreeformBarConfig>;
+    footer?: Partial<FreeformBarConfig>;
+  } = {},
+): FreeformPageConfig {
+  return {
+    frame: overrides.frame ?? 'none',
+    margin: overrides.margin ?? 'normal',
+    verticalAlign: overrides.verticalAlign ?? 'top',
+    header: createDefaultFreeformBar(overrides.header),
+    footer: createDefaultFreeformBar(overrides.footer),
+  };
+}
+
+let blockSeq = 0;
+
+export function generateFreeformBlockId(prefix = 'blk'): string {
+  blockSeq += 1;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now().toString(36)}-${blockSeq}`;
+}
+
+export function createFreeformBlock(
+  type: FreeformKnownBlockType,
+  now: Date = new Date(),
+): FreeformKnownBlock {
+  const id = generateFreeformBlockId(type);
+  switch (type) {
+    case 'text': {
+      const block: FreeformTextBlock = {
+        id,
+        type: 'text',
+        content: '',
+        font: 'serif',
+        weight: 'regular',
+        italic: false,
+        size: 'md',
+        tone: 'black',
+        align: 'left',
+      };
+      return block;
+    }
+    case 'divider': {
+      const block: FreeformDividerBlock = {
+        id,
+        type: 'divider',
+        style: 'solid',
+        widthPct: 100,
+        align: 'center',
+      };
+      return block;
+    }
+    case 'spacer': {
+      const block: FreeformSpacerBlock = {
+        id,
+        type: 'spacer',
+        mode: 'fixed',
+        heightPt: 12,
+      };
+      return block;
+    }
+    case 'list': {
+      const block: FreeformListBlock = {
+        id,
+        type: 'list',
+        style: 'bullet',
+        font: 'sans',
+        size: 'md',
+        align: 'left',
+        items: [{ text: '', checked: false }],
+      };
+      return block;
+    }
+    case 'datetime': {
+      const today = getDateParts(now);
+      const block: FreeformDateTimeBlock = {
+        id,
+        type: 'datetime',
+        isoDate: today.isoDate,
+        display: 'date-weekday',
+        align: 'left',
+      };
+      return block;
+    }
+  }
+}
+
+export interface ResolvedFreeformDateTime {
+  valid: boolean;
+  raw: string;
+  day: string;
+  monthYear: string;
+  weekdayEn: string;
+  weekdayZh: string;
+  dateZh: string;
+  dotDate: string;
+  isoDate: string;
+  time: string;
+  inlineText: string;
+}
+
+export function formatFreeformDateTime(
+  isoDate: string,
+  display: FreeformDateTimeDisplay,
+): ResolvedFreeformDateTime {
+  const raw = isoDate.trim();
+  if (!raw) {
+    return {
+      valid: false,
+      raw: '',
+      day: '',
+      monthYear: '',
+      weekdayEn: '',
+      weekdayZh: '',
+      dateZh: '',
+      dotDate: '',
+      isoDate: '',
+      time: '',
+      inlineText: '',
+    };
+  }
+
+  const parsed = parseReceiptDateTime(raw);
+  if (!parsed.date) {
+    return {
+      valid: false,
+      raw,
+      day: '',
+      monthYear: '',
+      weekdayEn: '',
+      weekdayZh: '',
+      dateZh: '',
+      dotDate: '',
+      isoDate: '',
+      time: '',
+      inlineText: raw,
+    };
+  }
+
+  const focus = formatFocusCardDate(parsed.date);
+  const dotDate = formatDotDate(parsed.date);
+  const isoDateOnly = `${parsed.date.year}-${pad2(parsed.date.month)}-${pad2(parsed.date.day)}`;
+  const d = new Date(parsed.date.year, parsed.date.month - 1, parsed.date.day);
+  const weekdayZh = WEEKDAYS_ZH[d.getDay()];
+  const time = parsed.time ? `${pad2(parsed.time.hour)}:${pad2(parsed.time.minute)}` : '';
+
+  let inlineText: string;
+  switch (display) {
+    case 'calendar-hero':
+      inlineText = `${dotDate} · ${focus.weekdayZh}`;
+      break;
+    case 'inline-date':
+      inlineText = dotDate;
+      break;
+    case 'date-weekday':
+      inlineText = `${dotDate} · ${weekdayZh}`;
+      break;
+    case 'datetime':
+      inlineText = time ? `${dotDate}  ${time}` : dotDate;
+      break;
+  }
+
+  return {
+    valid: true,
+    raw,
+    day: focus.day,
+    monthYear: focus.monthYear,
+    weekdayEn: focus.weekdayEn,
+    weekdayZh,
+    dateZh: focus.weekdayZh,
+    dotDate,
+    isoDate: isoDateOnly,
+    time,
+    inlineText,
+  };
+}
+
+export type FreeformPresetId = 'blank' | 'motto' | 'daily-checklist';
+
+export interface FreeformStarterPreset {
+  id: FreeformPresetId;
+  name: string;
+  description: string;
+  createData: (now?: Date) => FreeformCardData;
+}
+
+export function createFreeformPresetData(
+  presetId: FreeformPresetId,
+  now: Date = new Date(),
+): FreeformCardData {
+  const today = getDateParts(now);
+
+  switch (presetId) {
+    case 'blank':
+      return {
+        schemaVersion: 1,
+        page: createDefaultFreeformPage({
+          frame: 'none',
+          margin: 'normal',
+          verticalAlign: 'top',
+        }),
+        blocks: [],
+      };
+
+    case 'motto':
+      return {
+        schemaVersion: 1,
+        page: createDefaultFreeformPage({
+          frame: 'corners',
+          margin: 'generous',
+          verticalAlign: 'middle',
+          header: {
+            enabled: true,
+            left: '',
+            center: 'QUIET DESK MOTTO',
+            right: '',
+            divider: false,
+          },
+          footer: {
+            enabled: true,
+            left: 'EINK PRESS',
+            center: '',
+            right: today.dotDate,
+            divider: false,
+          },
+        }),
+        blocks: [
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '少即是多，\n把專注留給此刻最重要的事。',
+            font: 'serif',
+            weight: 'bold',
+            size: 'xl',
+            tone: 'black',
+            align: 'center',
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 10,
+          },
+          {
+            id: generateFreeformBlockId('divider'),
+            type: 'divider',
+            style: 'ornament',
+            widthPct: 60,
+            align: 'center',
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 8,
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: 'Less, but better. Keep the surface calm and deliberate.',
+            font: 'latin-serif',
+            weight: 'regular',
+            italic: true,
+            size: 'sm',
+            tone: 'secondary',
+            align: 'center',
+          },
+        ],
+      };
+
+    case 'daily-checklist':
+      return {
+        schemaVersion: 1,
+        page: createDefaultFreeformPage({
+          frame: 'thin',
+          margin: 'normal',
+          verticalAlign: 'top',
+          header: {
+            enabled: true,
+            left: 'DAILY SHEET',
+            center: '',
+            right: 'FREEFORM',
+            divider: true,
+          },
+          footer: {
+            enabled: true,
+            left: 'ON FOR READING. OFF FOR LIVING.',
+            center: '',
+            right: today.cardCode,
+            divider: true,
+          },
+        }),
+        blocks: [
+          {
+            id: generateFreeformBlockId('datetime'),
+            type: 'datetime',
+            isoDate: today.isoDate,
+            display: 'calendar-hero',
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('divider'),
+            type: 'divider',
+            style: 'solid',
+            widthPct: 100,
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '今日清單',
+            font: 'mono',
+            weight: 'bold',
+            size: 'xs',
+            tone: 'secondary',
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('list'),
+            type: 'list',
+            style: 'checkbox',
+            font: 'sans',
+            size: 'md',
+            align: 'left',
+            items: [
+              { text: '完成上午 90 分鐘深度工作', checked: true },
+              { text: '整理本週閱讀筆記與書摘卡片', checked: false },
+              { text: '傍晚出門散步 30 分鐘不帶手機', checked: false },
+            ],
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'flex',
+            heightPt: 12,
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '「保持節奏，不趕時間。」',
+            font: 'serif',
+            weight: 'regular',
+            size: 'sm',
+            tone: 'muted',
+            align: 'right',
+          },
+        ],
+      };
+  }
+}
+
+export const FREEFORM_STARTER_PRESETS: FreeformStarterPreset[] = [
+  {
+    id: 'blank',
+    name: '空白畫布',
+    description: '無框線空白起點，從零自由組裝積木',
+    createData: (now) => createFreeformPresetData('blank', now),
+  },
+  {
+    id: 'motto',
+    name: '極簡座右銘',
+    description: '四角飾角框＋垂直置中明體金句與裝飾線',
+    createData: (now) => createFreeformPresetData('motto', now),
+  },
+  {
+    id: 'daily-checklist',
+    name: '極簡每日清單',
+    description: '日曆大字日期＋勾選清單＋彈性底部備忘',
+    createData: (now) => createFreeformPresetData('daily-checklist', now),
+  },
+];

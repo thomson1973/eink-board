@@ -1,8 +1,16 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { getDateParts } from '../../shared/date-format.js';
+import {
+  createDefaultFreeformBar,
+  createFreeformPresetData,
+  formatFreeformDateTime,
+} from '../../shared/freeform.js';
 import type {
   DeviceSpec,
+  FreeformBlock,
+  FreeformCardData,
+  FreeformDateTimeBlock,
   ImageCropPosition,
   ImageDitherStyle,
   TemplateId,
@@ -166,6 +174,145 @@ const readingExcerptSchema = z.object({
   quoteFont: z.enum(['serif-bold', 'sans-medium', 'serif-regular']).default('serif-bold'),
   fontSize: z.enum(['auto', 'large', 'medium', 'compact']).default('auto'),
 });
+
+// ── 07 自由版型工作台 Schema（寬鬆讀取 + 未知積木安全降級） ─────────────────────
+const objectOrEmpty = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+const freeformBarSchema = z.preprocess(
+  objectOrEmpty,
+  z.object({
+    enabled: z.boolean().catch(false),
+    left: z.string().catch(''),
+    center: z.string().catch(''),
+    right: z.string().catch(''),
+    divider: z.boolean().catch(false),
+  }),
+);
+
+const freeformPageSchema = z.preprocess(
+  objectOrEmpty,
+  z.object({
+    frame: z.enum(['none', 'thin', 'double', 'corners', 'notched']).catch('none'),
+    margin: z.enum(['compact', 'normal', 'generous']).catch('normal'),
+    verticalAlign: z.enum(['top', 'middle', 'bottom']).catch('top'),
+    header: freeformBarSchema.catch(createDefaultFreeformBar()),
+    footer: freeformBarSchema.catch(createDefaultFreeformBar()),
+  }),
+);
+
+const freeformAlignSchema = z.enum(['left', 'center', 'right']).catch('left');
+
+const freeformTextBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('text'),
+  content: z.string().catch(''),
+  font: z.enum(['serif', 'sans', 'mono', 'latin-serif']).catch('serif'),
+  weight: z.enum(['regular', 'medium', 'bold']).catch('regular'),
+  italic: z.boolean().catch(false),
+  size: z.enum(['xs', 'sm', 'md', 'lg', 'xl', '2xl']).catch('md'),
+  tone: z.enum(['black', 'strong', 'secondary', 'muted']).catch('black'),
+  align: freeformAlignSchema,
+});
+
+const freeformDividerBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('divider'),
+  style: z.enum(['solid', 'dashed', 'double', 'ornament']).catch('solid'),
+  widthPct: z
+    .preprocess((v) => (typeof v === 'string' ? Number(v) : v), z.union([z.literal(30), z.literal(60), z.literal(100)]))
+    .catch(100),
+  align: z.enum(['left', 'center', 'right']).catch('center'),
+});
+
+const freeformSpacerBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('spacer'),
+  mode: z.enum(['fixed', 'flex']).catch('fixed'),
+  heightPt: z.coerce
+    .number()
+    .finite()
+    .transform((n) => Math.max(2, Math.min(240, Math.round(n))))
+    .catch(12),
+});
+
+const freeformListItemSchema = z.preprocess(
+  objectOrEmpty,
+  z.object({
+    text: z.string().catch(''),
+    checked: z.boolean().catch(false),
+  }),
+);
+
+const freeformListBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('list'),
+  style: z.enum(['bullet', 'number', 'checkbox']).catch('bullet'),
+  font: z.enum(['serif', 'sans', 'mono']).catch('sans'),
+  size: z.enum(['sm', 'md', 'lg']).catch('md'),
+  align: freeformAlignSchema,
+  items: z
+    .array(z.unknown())
+    .catch([])
+    .transform((arr) =>
+      arr
+        .filter((item) => item !== null && item !== undefined)
+        .map((item) =>
+          typeof item === 'string'
+            ? { text: item, checked: false }
+            : freeformListItemSchema.parse(item),
+        ),
+    ),
+});
+
+const freeformDateTimeBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('datetime'),
+  isoDate: z.string().catch(''),
+  display: z.enum(['calendar-hero', 'inline-date', 'date-weekday', 'datetime']).catch('date-weekday'),
+  align: freeformAlignSchema,
+});
+
+function parseFreeformBlock(raw: unknown, index: number): FreeformBlock | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const type = typeof rec.type === 'string' ? rec.type.trim() : '';
+  if (!type) return null;
+  const id =
+    typeof rec.id === 'string' && rec.id.trim().length > 0 ? rec.id.trim() : `blk-${index + 1}`;
+  const candidate = { ...rec, id, type };
+
+  switch (type) {
+    case 'text':
+      return freeformTextBlockSchema.parse(candidate);
+    case 'divider':
+      return freeformDividerBlockSchema.parse(candidate);
+    case 'spacer':
+      return freeformSpacerBlockSchema.parse(candidate);
+    case 'list':
+      return freeformListBlockSchema.parse(candidate);
+    case 'datetime':
+      return freeformDateTimeBlockSchema.parse(candidate);
+    default:
+      // 保留未知積木原始欄位以實現跨版本向後相容與安全降級
+      return candidate;
+  }
+}
+
+export const freeformCardSchema = z.preprocess(
+  objectOrEmpty,
+  z.object({
+    schemaVersion: z.number().int().min(1).catch(1),
+    page: freeformPageSchema,
+    blocks: z
+      .array(z.unknown())
+      .catch([])
+      .transform((items) =>
+        items
+          .map((item, idx) => parseFreeformBlock(item, idx))
+          .filter((blk): blk is FreeformBlock => blk !== null),
+      ),
+  }),
+);
 
 function scaleSlotPx(device: DeviceSpec, baseRatioW: number, baseAspectHOverW: number): { widthPx: number; heightPx: number } {
   const widthPx = Math.round(device.width * baseRatioW);
@@ -605,6 +752,110 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     },
     buildTypstInput(device, parsedData) {
       return { ...parsedData, device };
+    },
+  },
+
+  freeform: {
+    typstFilePath: join(TYPST_TEMPLATES_DIR, 'freeform.typ'),
+    schema: freeformCardSchema,
+    emptyTitle: '未命名自由版型',
+    createEmptyData: () =>
+      createFreeformPresetData('blank') as unknown as Record<string, unknown>,
+    meta: {
+      id: 'freeform',
+      name: '自由版型工作台',
+      categoryLabel: '自由版型',
+      englishName: 'Freeform Studio',
+      metaphor: '活版積木畫布',
+      description:
+        '自由堆疊文字、分隔線、留白、清單與日期時間積木，搭配活版框線、垂直對齊與頁首頁尾打造個人專屬卡片。',
+      recommendedKind: 'library',
+      readingDistance: '30cm',
+      hasImage: false,
+      sweetSpot: '建議 3–8 個積木並保留呼吸留白（字級自動守住 ≥ 6pt 與 300 PPI 高對比護欄）',
+      defaultTitle: '極簡座右銘卡',
+      defaultData: {
+        schemaVersion: 1,
+        page: {
+          frame: 'corners',
+          margin: 'generous',
+          verticalAlign: 'middle',
+          header: {
+            enabled: true,
+            left: '',
+            center: 'QUIET DESK MOTTO',
+            right: '',
+            divider: false,
+          },
+          footer: {
+            enabled: true,
+            left: 'EINK PRESS',
+            center: '',
+            right: '2026.12.24',
+            divider: false,
+          },
+        },
+        blocks: [
+          {
+            id: 'motto-quote',
+            type: 'text',
+            content: '少即是多，\n把專注留給此刻最重要的事。',
+            font: 'serif',
+            weight: 'bold',
+            size: 'xl',
+            tone: 'black',
+            align: 'center',
+          },
+          {
+            id: 'motto-gap-1',
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 10,
+          },
+          {
+            id: 'motto-divider',
+            type: 'divider',
+            style: 'ornament',
+            widthPct: 60,
+            align: 'center',
+          },
+          {
+            id: 'motto-gap-2',
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 8,
+          },
+          {
+            id: 'motto-sub',
+            type: 'text',
+            content: 'Less, but better. Keep the surface calm and deliberate.',
+            font: 'latin-serif',
+            weight: 'regular',
+            italic: true,
+            size: 'sm',
+            tone: 'secondary',
+            align: 'center',
+          },
+        ],
+      },
+    },
+    buildTypstInput(device, parsedData) {
+      const typed = parsedData as unknown as FreeformCardData;
+      const enrichedBlocks = (typed.blocks ?? []).map((blk) => {
+        if (blk.type === 'datetime') {
+          const dt = blk as FreeformDateTimeBlock;
+          return {
+            ...dt,
+            resolved: formatFreeformDateTime(dt.isoDate, dt.display),
+          };
+        }
+        return blk;
+      });
+      return {
+        ...typed,
+        blocks: enrichedBlocks,
+        device,
+      };
     },
   },
 };

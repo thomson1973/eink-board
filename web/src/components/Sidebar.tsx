@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Frame,
   Layers,
+  LayoutGrid,
   Pin,
   PinOff,
   Plus,
@@ -31,6 +32,7 @@ const TEMPLATE_ICON: Record<TemplateId, typeof BookOpen> = {
   'gallery-poster': Frame,
   'botanical-poster': Sparkles,
   'reading-excerpt': BookMarked,
+  freeform: LayoutGrid,
 };
 
 interface SidebarProps {

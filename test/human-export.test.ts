@@ -24,6 +24,7 @@ const ALL_TEMPLATES: TemplateId[] = [
   'gallery-poster',
   'botanical-poster',
   'reading-excerpt',
+  'freeform',
 ];
 
 function countPdfPagesByTrailer(pdfBuffer: Buffer): number {
@@ -104,13 +105,24 @@ describe('M2-4 Human-Readable Export (Markdown / HTML / PDF)', () => {
       notesMarkdown: '同名卡片測試筆記。',
     });
 
+    // 補齊第 7 款模板（freeform）卡片
+    const freeformPlugin = TEMPLATE_PLUGINS.freeform;
+    ctx.cardsRepo.create({
+      kind: 'library',
+      templateId: 'freeform',
+      title: freeformPlugin.meta.defaultTitle,
+      tags: ['自由版型'],
+      data: freeformPlugin.meta.defaultData,
+      notesMarkdown: '自由版型卡片的額外長文筆記。',
+    });
+
     cardsByTemplate = new Map<TemplateId, CardRecord>();
     for (const card of ctx.cardsRepo.list()) {
       if (!cardsByTemplate.has(card.templateId)) {
         cardsByTemplate.set(card.templateId, card);
       }
     }
-    assert.equal(cardsByTemplate.size, 6, 'All 6 templates should be represented');
+    assert.equal(cardsByTemplate.size, 7, 'All 7 templates should be represented');
   });
 
   after(() => {
@@ -274,7 +286,7 @@ describe('M2-4 Human-Readable Export (Markdown / HTML / PDF)', () => {
     assert.ok(readme.includes('焦糖洋蔥奶油燉雞'));
     assert.ok(readme.includes('閱讀書摘'));
 
-    // 所有 6 種分類資料夾皆有檔案
+    // 所有 7 種分類資料夾皆有檔案
     const expectedFolders = [
       '01-食譜/',
       '02-工作/',
@@ -282,6 +294,7 @@ describe('M2-4 Human-Readable Export (Markdown / HTML / PDF)', () => {
       '04-攝影海報/',
       '05-季節金句/',
       '06-活版書摘/',
+      '07-自由版型/',
     ];
     for (const folder of expectedFolders) {
       const folderFiles = paths.filter((p) => p.startsWith(folder) && p.endsWith('.md'));

@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type {
-  ArchiveCardConflictStrategy,
-  ArchiveImportMode,
-  ArchiveImportOptions,
-  CardRecord,
-  TemplateId,
+import {
+  TEMPLATE_IDS,
+  type ArchiveCardConflictStrategy,
+  type ArchiveImportMode,
+  type ArchiveImportOptions,
+  type CardRecord,
+  type TemplateId,
 } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
 import { getDeviceById } from '../device/kobo-models.js';
@@ -32,14 +33,7 @@ const VALID_CONFLICT_STRATEGIES = new Set<ArchiveCardConflictStrategy>([
   'duplicate',
 ]);
 
-const templateIdEnum = z.enum([
-  'recipe-kitchen',
-  'focus-card',
-  'market-receipt',
-  'gallery-poster',
-  'botanical-poster',
-  'reading-excerpt',
-]);
+const templateIdEnum = z.enum(TEMPLATE_IDS);
 
 const exportCardPostSchema = z.object({
   cardId: z.string().optional(),

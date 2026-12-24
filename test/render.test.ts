@@ -42,7 +42,7 @@ describe('Typst E-Ink Render Engine', () => {
     rmSync(tmpFontsDir, { recursive: true, force: true });
   });
 
-  it('renders all 6 calibrated templates cleanly on 1 page at Clara 2E 1072x1448 1ch grayscale', async () => {
+  it('renders all 7 calibrated templates cleanly on 1 page at Clara 2E 1072x1448 1ch grayscale', async () => {
     const ids: TemplateId[] = [
       'recipe-kitchen',
       'focus-card',
@@ -50,6 +50,7 @@ describe('Typst E-Ink Render Engine', () => {
       'gallery-poster',
       'botanical-poster',
       'reading-excerpt',
+      'freeform',
     ];
 
     for (const id of ids) {
@@ -70,7 +71,7 @@ describe('Typst E-Ink Render Engine', () => {
     }
   });
 
-  it('scales all 6 templates cleanly across Libra 7", Sage 8", and Elipsa 10.3" without overflow', async () => {
+  it('scales all 7 templates cleanly across Libra 7", Sage 8", and Elipsa 10.3" without overflow', async () => {
     const ids: TemplateId[] = [
       'recipe-kitchen',
       'focus-card',
@@ -78,6 +79,7 @@ describe('Typst E-Ink Render Engine', () => {
       'gallery-poster',
       'botanical-poster',
       'reading-excerpt',
+      'freeform',
     ];
     const targetDevices = PREVIEW_DEVICES.filter((d) => d.id !== clara2e.id);
     assert.equal(targetDevices.length, 3, 'Expected Libra 2, Sage, and Elipsa 2E in PREVIEW_DEVICES');
@@ -148,7 +150,7 @@ describe('Typst E-Ink Render Engine', () => {
     assert.ok(purityGray < 40, `Expected grayscale-16 to have rich midtones, got binary purity ${purityGray.toFixed(2)}%`);
   });
 
-  it('renders all 6 templates cleanly with blank createEmptyData() and completely empty {}', async () => {
+  it('renders all 7 templates cleanly with blank createEmptyData() and completely empty {}', async () => {
     const ids: TemplateId[] = [
       'recipe-kitchen',
       'focus-card',
@@ -156,6 +158,7 @@ describe('Typst E-Ink Render Engine', () => {
       'gallery-poster',
       'botanical-poster',
       'reading-excerpt',
+      'freeform',
     ];
 
     for (const id of ids) {

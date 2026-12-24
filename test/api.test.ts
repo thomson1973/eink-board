@@ -65,14 +65,14 @@ describe('Hono REST API Integration', () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  it('GET /api/templates returns all 6 templates with categoryLabel and preview devices', async () => {
+  it('GET /api/templates returns all 7 templates with categoryLabel and preview devices', async () => {
     const res = await app.request('/api/templates');
     assert.equal(res.status, 200);
     const json = (await res.json()) as {
       templates: Array<{ id: string; categoryLabel: string }>;
       devices: unknown[];
     };
-    assert.equal(json.templates.length, 6);
+    assert.equal(json.templates.length, 7);
     assert.ok(json.templates.every((t) => typeof t.categoryLabel === 'string' && t.categoryLabel.length > 0));
     assert.ok(json.devices.length >= 4);
   });
