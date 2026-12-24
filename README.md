@@ -117,6 +117,10 @@ npm test           # 執行測試套件（API、SQLite、渲染引擎、Kobo 同
 npm run build      # 建置 dist/server 與 dist/web
 ```
 
+## 路線圖（Roadmap）
+
+後續規劃（含資料庫向後相容策略、設定中心、雙層次匯出／匯入、積木式自由版型與跨裝置同步）詳見 [`docs/roadmap.md`](docs/roadmap.md)。
+
 ## 授權與第三方資源聲明（License & Attributions）
 
 ### 專案授權
