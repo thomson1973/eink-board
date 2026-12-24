@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,20 @@ function findPackageRoot(startDir: string): string {
 }
 
 export const PACKAGE_ROOT = findPackageRoot(__dirname);
+
+function readPackageVersion(): string {
+  try {
+    const raw = readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.trim()
+      ? parsed.version.trim()
+      : '0.2.0';
+  } catch {
+    return '0.2.0';
+  }
+}
+
+export const APP_VERSION = readPackageVersion();
 export const TYPST_TEMPLATES_DIR = join(PACKAGE_ROOT, 'server', 'templates', 'typst');
 export const BUNDLED_ASSETS_DIR = join(PACKAGE_ROOT, 'assets');
 export const WEB_DIST_DIR = join(PACKAGE_ROOT, 'dist', 'web');

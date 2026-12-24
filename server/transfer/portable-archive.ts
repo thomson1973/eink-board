@@ -17,7 +17,7 @@ import type {
   CardKind,
   ReadingNoteType,
 } from '../../shared/types.js';
-import { PACKAGE_ROOT } from '../config/paths.js';
+import { APP_VERSION } from '../config/paths.js';
 import type { AppContext } from '../context.js';
 import { backupDatabase, getDatabaseVersion } from '../db/database.js';
 import { sanitizePortableSettingsPatch } from '../db/settings.repo.js';
@@ -238,15 +238,7 @@ const archiveAssetMetaSchema = z.object({
 });
 
 function readAppVersion(): string {
-  try {
-    const raw = readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8');
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    return typeof parsed.version === 'string' && parsed.version.trim()
-      ? parsed.version.trim()
-      : '0.1.0';
-  } catch {
-    return '0.1.0';
-  }
+  return APP_VERSION;
 }
 
 export function formatArchiveFilename(date = new Date()): string {

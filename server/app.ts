@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { Hono } from 'hono';
 import { ZodError } from 'zod';
-import { WEB_DIST_DIR } from './config/paths.js';
+import { APP_VERSION, WEB_DIST_DIR } from './config/paths.js';
 import type { AppContext } from './context.js';
 import { createAssetsRoute } from './routes/assets.js';
 import { createCardsRoute } from './routes/cards.js';
@@ -46,7 +46,7 @@ export function createApp(ctx: AppContext): Hono {
   app.get('/api/health', (c) => {
     return c.json({
       ok: true,
-      version: '0.1.0',
+      version: APP_VERSION,
       homeDir: ctx.paths.homeDir,
       fontsMode: ctx.fontManager.getStatus().mode,
     });

@@ -38,7 +38,11 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
   - 自動偵測機型與螢幕解析度，並健檢 Kobo `[PowerOptions]` 待機設定。
   - 首次印製自動冪等備份 `.kobo/screensaver/` 原始待機圖，隨時可一鍵還原。
   - 寫入後自動清理 macOS `._*` 資源檔、進行 SHA-256 校驗，並支援安全退片（拔線即看）。
-  - 未連接 Kobo 時亦可自由排版並下載 1:1 灰階 PNG。
+  - 未連接 Kobo 時亦可自由排版並匯出 1:1 灰階 PNG、向量 PDF、結構化 Markdown 或單檔離線 HTML。
+- **設定中心與雙層次資料可攜（Zero Lock-in）**：
+  - **設定中心**：統一管理預設預覽機型、退片偏好、書摘轉卡樣式、本機資料目錄容量統計與 SQLite 自動備份快照（支援 `EINK_BOARD_HOME` 自訂目錄與版本化無損升級）。
+  - **系統可讀封存檔（`.zip`）**：一鍵打包所有卡片、書摘、SHA-256 去重原圖與可攜設定，匯入時提供 Dry-run 差異預覽、安全合併／完整還原與寫入前自動 DB 備份。
+  - **人可讀匯出（Markdown / HTML / PDF）**：單卡支援 PNG、內建 Typst 零依賴向量 PDF、Markdown（附 YAML frontmatter）與單檔離線 HTML；整庫支援依模板分資料夾的 Obsidian / Notion 相容 Markdown 壓縮包（含 `assets/` 原圖與書摘庫）與單檔離線 HTML 合集。
 
 ## 內建六款活版模板
 
@@ -95,6 +99,9 @@ eink-board deploy <png...> [--eject]   # 直接部署圖片至 Kobo .kobo/screen
 eink-board restore [--eject]           # 一鍵還原首次備份的原始待機圖
 eink-board eject                       # 安全退片（macOS / Windows / Linux）
 eink-board fonts install               # 下載並驗證策展開源字型包至 ~/.eink-board/fonts
+eink-board export [path.zip]           # 匯出完整系統可讀封存檔（.zip）
+eink-board import <path.zip> [--mode=merge|replace] [--conflict=keep-newer|skip|duplicate] [--dry-run] [--no-settings]
+                                       # 從封存檔匯入資料（預設安全合併，寫入前自動備份 DB）
 ```
 
 ## Kobo 待機圖生效條件與支援機型
@@ -153,6 +160,7 @@ npm run build      # 建置 dist/server 與 dist/web
 | [`sharp`](https://sharp.pixelplumbing.com/) | 影像縮放、灰階與電子紙抖動處理 | Apache-2.0 |
 | [`hono`](https://hono.dev/) & [`@hono/node-server`](https://github.com/honojs/node-server) | 本機 HTTP API 與靜態服務 | MIT |
 | [`zod`](https://zod.dev/) | 模板資料結構驗證 | MIT |
+| [`fflate`](https://github.com/101arrowz/fflate) | 輕量無依賴 ZIP 封存與 Markdown 合集打包 | MIT |
 | [`react`](https://react.dev/) & `react-dom` | Web 印刷台互動介面 | MIT |
 | [`tailwindcss`](https://tailwindcss.com/) | Web UI 樣式系統 | MIT |
 | [`lucide-react`](https://lucide.dev/) | 介面線條圖示 | ISC |
