@@ -283,5 +283,8 @@ describe('Settings Formatters & UI Components', () => {
     assert.ok(html.includes('向量活版（PDF）'));
     assert.ok(html.includes('結構化 Markdown（.md）'));
     assert.ok(html.includes('單檔離線網頁（HTML）'));
+    // 預覽舞台應使用安全置中（my-auto），避免 overflow-y-auto + justify-center 裁切機框頂部
+    assert.ok(!html.includes('justify-center overflow-y-auto'));
+    assert.ok(html.includes('my-auto flex w-full shrink-0 flex-col items-center'));
   });
 });

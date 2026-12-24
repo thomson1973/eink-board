@@ -147,41 +147,43 @@ export function EinkPreview({
       )}
 
       {/* 擬真 Kobo 電子紙機框預覽舞台 */}
-      <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-5">
-        <div className="rounded-[20px] border border-[#2C2C2C] bg-[#1E1E1E] p-3.5 shadow-[0_18px_40px_rgba(20,20,20,0.18)]">
-          {/* 微霧面 Carta 電子紙底色（模擬自然光反射紙感） */}
-          <div className="relative overflow-hidden rounded-[4px] bg-[#ECEAE4] ring-1 ring-black/40">
-            {previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="電子紙預覽"
-                className="block max-h-[540px] w-auto select-none"
-                style={{
-                  filter: 'contrast(0.96) brightness(0.95)',
-                  imageRendering: 'auto',
-                }}
-              />
-            ) : (
-              <div className="flex h-[440px] w-[326px] items-center justify-center text-xs text-[#6B665E]">
-                {loading ? '排版光柵化中...' : '等待預覽'}
-              </div>
-            )}
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-5">
+        <div className="my-auto flex w-full shrink-0 flex-col items-center">
+          <div className="max-w-full rounded-[20px] border border-[#2C2C2C] bg-[#1E1E1E] p-3.5 shadow-[0_18px_40px_rgba(20,20,20,0.18)]">
+            {/* 微霧面 Carta 電子紙底色（模擬自然光反射紙感） */}
+            <div className="relative overflow-hidden rounded-[4px] bg-[#ECEAE4] ring-1 ring-black/40">
+              {previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt="電子紙預覽"
+                  className="block max-h-[540px] w-auto select-none"
+                  style={{
+                    filter: 'contrast(0.96) brightness(0.95)',
+                    imageRendering: 'auto',
+                  }}
+                />
+              ) : (
+                <div className="flex h-[440px] w-[326px] items-center justify-center text-xs text-[#6B665E]">
+                  {loading ? '排版光柵化中...' : '等待預覽'}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between px-1 font-mono-tech text-[10px] tracking-wider text-[#9A968E]">
+              <span>{activeDevice?.label ?? 'KOBO'}</span>
+              <span>
+                {activeDevice?.width}×{activeDevice?.height} · {activeDevice?.ppi} PPI
+              </span>
+            </div>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between px-1 font-mono-tech text-[10px] tracking-wider text-[#9A968E]">
-            <span>{activeDevice?.label ?? 'KOBO'}</span>
-            <span>
-              {activeDevice?.width}×{activeDevice?.height} · {activeDevice?.ppi} PPI
-            </span>
-          </div>
+          <p
+            className="font-editorial mt-3.5 text-center text-[11px] italic tracking-wide text-[#8A847A]"
+            title="喚醒時是閱讀器，休眠時是安靜的態度。"
+          >
+            A reader when on. A quiet statement when off.
+          </p>
         </div>
-
-        <p
-          className="font-editorial mt-3.5 text-center text-[11px] italic tracking-wide text-[#8A847A]"
-          title="喚醒時是閱讀器，休眠時是安靜的態度。"
-        >
-          A reader when on. A quiet statement when off.
-        </p>
       </div>
 
       {/* 底部印刷操作區 */}
