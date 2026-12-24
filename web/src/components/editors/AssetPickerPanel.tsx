@@ -369,7 +369,7 @@ export function AssetPickerPanel({
                   )}
                 </ul>
                 <p className="mt-2 text-[11px] leading-relaxed text-[#8C5B1A]">
-                  刪除後這些卡片會自動恢復為模板預設範例圖，且本機圖檔將永久移除無法復原。
+                  刪除後單圖模板將恢復預設範例圖、自由版型圖片積木將顯示「圖片已移除」佔位框，且本機圖檔將永久移除無法復原。
                 </p>
               </div>
             ) : (

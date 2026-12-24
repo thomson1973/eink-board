@@ -26,6 +26,7 @@ export interface CardEditorProps {
   previewDevice?: DeviceSpec;
   onChangeCard: (patch: Partial<CardRecord>) => void;
   onUploadImage: (file: File) => Promise<void>;
+  onUploadAsset?: (file: File) => Promise<AssetRecord | null>;
   onDeleteAsset: (asset: AssetRecord) => Promise<void>;
 }
 
@@ -39,6 +40,7 @@ export function CardEditor({
   previewDevice,
   onChangeCard,
   onUploadImage,
+  onUploadAsset,
   onDeleteAsset,
 }: CardEditorProps) {
   const [notesOpen, setNotesOpen] = useState(Boolean(card.notesMarkdown));
@@ -159,6 +161,11 @@ export function CardEditor({
               setFields={setFields}
               defaultBarcode={defaultBarcode}
               previewDevice={previewDevice}
+              assets={assets}
+              cards={cards}
+              currentCardId={card.id}
+              onUploadAsset={onUploadAsset}
+              onDeleteAsset={onDeleteAsset}
             />
           )}
 

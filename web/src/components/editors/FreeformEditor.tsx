@@ -3,22 +3,35 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Barcode,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
+  Image as ImageIcon,
+  LayoutList,
   ListChecks,
   Minus,
   MoveVertical,
   Plus,
+  QrCode,
+  Quote,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   Type,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+  BARCODE_TYPE_OPTIONS,
+  buildBarcodeRenderSpec,
+  getBarcodeTypeLabel,
+  normalizeBarcodeInput,
+} from '../../../../shared/barcode';
 import { pad2, parseReceiptDateTime } from '../../../../shared/date-format';
 import {
+  computeFreeformContentWidthPt,
   createDefaultFreeformPage,
   createFreeformBlock,
   formatFreeformDateTime,
@@ -27,35 +40,54 @@ import {
   isKnownFreeformBlock,
   type FreeformStarterPreset,
 } from '../../../../shared/freeform';
-import type {
-  FreeformAlign,
-  FreeformBarConfig,
-  FreeformBlock,
-  FreeformDateTimeBlock,
-  FreeformDateTimeDisplay,
-  FreeformDividerBlock,
-  FreeformDividerStyle,
-  FreeformDividerWidth,
-  FreeformFrame,
-  FreeformKnownBlockType,
-  FreeformListBlock,
-  FreeformListFont,
-  FreeformListItem,
-  FreeformListSize,
-  FreeformListStyle,
-  FreeformMargin,
-  FreeformPageConfig,
-  FreeformSpacerBlock,
-  FreeformSpacerMode,
-  FreeformTextBlock,
-  FreeformTextFont,
-  FreeformTextSize,
-  FreeformTextTone,
-  FreeformTextWeight,
-  FreeformVerticalAlign,
+import { buildQrCodeRenderSpec } from '../../../../shared/qrcode';
+import {
+  BARCODE_TYPES,
+  type BarcodeType,
+  type FreeformAlign,
+  type FreeformBarConfig,
+  type FreeformBarcodeBlock,
+  type FreeformBlock,
+  type FreeformCalloutBlock,
+  type FreeformCalloutFont,
+  type FreeformCalloutSize,
+  type FreeformDateTimeBlock,
+  type FreeformDateTimeDisplay,
+  type FreeformDividerBlock,
+  type FreeformDividerStyle,
+  type FreeformDividerWidth,
+  type FreeformFrame,
+  type FreeformImageAspect,
+  type FreeformImageBlock,
+  type FreeformImageWidth,
+  type FreeformKnownBlockType,
+  type FreeformKvBlock,
+  type FreeformKvFont,
+  type FreeformKvItem,
+  type FreeformKvSize,
+  type FreeformKvStyle,
+  type FreeformListBlock,
+  type FreeformListFont,
+  type FreeformListItem,
+  type FreeformListSize,
+  type FreeformListStyle,
+  type FreeformMargin,
+  type FreeformPageConfig,
+  type FreeformQrCodeBlock,
+  type FreeformQrEcLevel,
+  type FreeformQrSize,
+  type FreeformSpacerBlock,
+  type FreeformSpacerMode,
+  type FreeformTextBlock,
+  type FreeformTextFont,
+  type FreeformTextSize,
+  type FreeformTextTone,
+  type FreeformTextWeight,
+  type FreeformVerticalAlign,
 } from '../../../../shared/types';
 import { DateFieldControl } from '../DateTimePicker';
 import { SortableItem, useSortableList } from '../SortableList';
+import { AssetPickerPanel } from './AssetPickerPanel';
 import { inputBaseCls, inputCls, labelCls, type TemplateEditorProps } from './editor-styles';
 
 const FRAME_OPTIONS: Array<{ id: FreeformFrame; label: string }> = [
@@ -153,16 +185,76 @@ const DATETIME_DISPLAY_OPTIONS: Array<{ id: FreeformDateTimeDisplay; label: stri
   { id: 'datetime', label: '日期時間' },
 ];
 
+const IMAGE_WIDTH_OPTIONS: Array<{ id: FreeformImageWidth; label: string }> = [
+  { id: 40, label: '40%' },
+  { id: 60, label: '60%' },
+  { id: 80, label: '80%' },
+  { id: 100, label: '100%' },
+];
+
+const IMAGE_ASPECT_OPTIONS: Array<{ id: FreeformImageAspect; label: string }> = [
+  { id: '1:1', label: '1:1 正方' },
+  { id: '4:3', label: '4:3 橫幅' },
+  { id: '16:9', label: '16:9 寬幅' },
+  { id: '3:4', label: '3:4 直幅' },
+];
+
+const CALLOUT_FONT_OPTIONS: Array<{ id: FreeformCalloutFont; label: string }> = [
+  { id: 'serif', label: '明體' },
+  { id: 'sans', label: '黑體' },
+];
+
+const CALLOUT_SIZE_OPTIONS: Array<{ id: FreeformCalloutSize; label: string }> = [
+  { id: 'sm', label: '小' },
+  { id: 'md', label: '中' },
+  { id: 'lg', label: '大' },
+];
+
+const KV_STYLE_OPTIONS: Array<{ id: FreeformKvStyle; label: string }> = [
+  { id: 'ruled', label: '細線分隔' },
+  { id: 'dotted', label: '點線導引' },
+  { id: 'plain', label: '純左右對齊' },
+];
+
+const KV_FONT_OPTIONS: Array<{ id: FreeformKvFont; label: string }> = [
+  { id: 'serif', label: '明體' },
+  { id: 'sans', label: '黑體' },
+  { id: 'mono', label: '等寬' },
+];
+
+const KV_SIZE_OPTIONS: Array<{ id: FreeformKvSize; label: string }> = [
+  { id: 'sm', label: '小' },
+  { id: 'md', label: '中' },
+  { id: 'lg', label: '大' },
+];
+
+const QR_SIZE_OPTIONS: Array<{ id: FreeformQrSize; label: string }> = [
+  { id: 'sm', label: '小' },
+  { id: 'md', label: '中' },
+  { id: 'lg', label: '大' },
+];
+
+const QR_EC_OPTIONS: Array<{ id: FreeformQrEcLevel; label: string }> = [
+  { id: 'L', label: 'L (7%)' },
+  { id: 'M', label: 'M (15%)' },
+  { id: 'Q', label: 'Q (25%)' },
+];
+
 const ADD_BLOCK_MENU: Array<{
   type: FreeformKnownBlockType;
   label: string;
   Icon: typeof Type;
 }> = [
   { type: 'text', label: '文字', Icon: Type },
-  { type: 'divider', label: '分隔線', Icon: Minus },
-  { type: 'spacer', label: '留白', Icon: MoveVertical },
+  { type: 'image', label: '圖片', Icon: ImageIcon },
+  { type: 'callout', label: '引文框', Icon: Quote },
+  { type: 'kv', label: '鍵值列', Icon: LayoutList },
   { type: 'list', label: '清單', Icon: ListChecks },
   { type: 'datetime', label: '日期時間', Icon: Calendar },
+  { type: 'barcode', label: '條碼', Icon: Barcode },
+  { type: 'qrcode', label: 'QR Code', Icon: QrCode },
+  { type: 'divider', label: '分隔線', Icon: Minus },
+  { type: 'spacer', label: '留白', Icon: MoveVertical },
 ];
 
 function normalizePage(raw: unknown): FreeformPageConfig {
@@ -178,7 +270,10 @@ function normalizePage(raw: unknown): FreeformPageConfig {
   };
 }
 
-function getBlockMeta(blk: FreeformBlock): {
+function getBlockMeta(
+  blk: FreeformBlock,
+  assetNameById: ReadonlyMap<string, string>,
+): {
   badge: string;
   summary: string;
   Icon: typeof Type;
@@ -191,6 +286,67 @@ function getBlockMeta(blk: FreeformBlock): {
         badge: '文字',
         summary: firstLine ? firstLine.slice(0, 32) : '（空白文字）',
         Icon: Type,
+      };
+    }
+    case 'image': {
+      const ib = blk as FreeformImageBlock;
+      const assetName = ib.assetId ? assetNameById.get(ib.assetId) : null;
+      const statusLabel = !ib.assetId
+        ? '（尚未選圖）'
+        : assetName
+          ? assetName
+          : '（圖片已移除）';
+      return {
+        badge: '圖片',
+        summary: `${statusLabel} · ${ib.widthPct}% · ${ib.aspect}`,
+        Icon: ImageIcon,
+      };
+    }
+    case 'callout': {
+      const cb = blk as FreeformCalloutBlock;
+      const firstLine = cb.content.trim().split(/\r?\n/)[0] ?? '';
+      const prefix = cb.label.trim() ? `${cb.label.trim()} · ` : '';
+      return {
+        badge: '引文框',
+        summary: firstLine ? `${prefix}${firstLine.slice(0, 28)}` : prefix ? cb.label.trim() : '（空白引文框）',
+        Icon: Quote,
+      };
+    }
+    case 'kv': {
+      const kb = blk as FreeformKvBlock;
+      const styleLabel =
+        KV_STYLE_OPTIONS.find((o) => o.id === kb.style)?.label ?? kb.style;
+      const count = (kb.items ?? []).filter(
+        (it) => it.key.trim() || it.value.trim(),
+      ).length;
+      return {
+        badge: '鍵值列',
+        summary: `${styleLabel} · ${count} 列`,
+        Icon: LayoutList,
+      };
+    }
+    case 'barcode': {
+      const bc = blk as FreeformBarcodeBlock;
+      const typeLabel = getBarcodeTypeLabel(bc.barcodeType);
+      const val = bc.value.trim();
+      return {
+        badge: '條碼',
+        summary:
+          bc.barcodeType === 'none'
+            ? '已隱藏'
+            : val
+              ? `${typeLabel} · ${val.slice(0, 24)}`
+              : `${typeLabel}（尚未輸入）`,
+        Icon: Barcode,
+      };
+    }
+    case 'qrcode': {
+      const qr = blk as FreeformQrCodeBlock;
+      const preview = qr.caption.trim() || qr.content.trim();
+      return {
+        badge: 'QR Code',
+        summary: preview ? `${preview.slice(0, 28)} · ${qr.ecLevel}` : '（尚未輸入內容）',
+        Icon: QrCode,
       };
     }
     case 'divider': {
@@ -348,12 +504,91 @@ function FreeformListItemsEditor({
   );
 }
 
+function FreeformKvItemsEditor({
+  block,
+  onChangeItems,
+}: {
+  block: FreeformKvBlock;
+  onChangeItems: (nextItems: FreeformKvItem[]) => void;
+}) {
+  const items = block.items ?? [];
+  const itemSort = useSortableList(`freeform-kv-${block.id}`, items, onChangeItems);
+
+  const updateItem = (idx: number, patch: Partial<FreeformKvItem>) => {
+    const next = [...items];
+    next[idx] = { ...next[idx], ...patch };
+    onChangeItems(next);
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className={labelCls + ' mb-0'}>鍵值列項目（{items.length} 列）</span>
+        <button
+          type="button"
+          onClick={() => onChangeItems([...items, { key: '', value: '' }])}
+          className="flex cursor-pointer items-center gap-1 rounded border border-[#DFD9CE] px-2 py-0.5 text-[11px] hover:border-[#141414]"
+        >
+          <Plus className="h-3 w-3" />
+          <span>新增一列</span>
+        </button>
+      </div>
+
+      <div className="space-y-1.5">
+        {items.map((item, idx) => (
+          <SortableItem key={idx} controller={itemSort} index={idx}>
+            {(dragHandle) => (
+              <div className="flex items-center gap-1.5">
+                {dragHandle}
+                <input
+                  className={inputBaseCls + ' w-2/5 min-w-0'}
+                  placeholder="左側項目（如 水溫 / 09:00）"
+                  value={item.key}
+                  onChange={(e) => updateItem(idx, { key: e.target.value })}
+                />
+                <input
+                  className={inputBaseCls + ' min-w-0 flex-1'}
+                  placeholder="右側數值（如 91°C / 深度工作）"
+                  value={item.value}
+                  onChange={(e) => updateItem(idx, { value: e.target.value })}
+                />
+                <button
+                  type="button"
+                  onClick={() => onChangeItems(items.filter((_, i) => i !== idx))}
+                  className="cursor-pointer rounded p-1 text-[#8A847A] hover:bg-[#FDECE8] hover:text-[#B53B24]"
+                  title="刪除列"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </SortableItem>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ── 07 自由版型工作台表單 ────────────────────────────────────────────────────
-export function FreeformEditor({ data, setField, setFields }: TemplateEditorProps) {
+export function FreeformEditor({
+  data,
+  setField,
+  setFields,
+  defaultBarcode,
+  previewDevice,
+  assets = [],
+  cards = [],
+  currentCardId,
+  onUploadAsset,
+  onDeleteAsset,
+}: TemplateEditorProps) {
   const page = normalizePage(data.page);
   const blocks: FreeformBlock[] = Array.isArray(data.blocks)
     ? (data.blocks as FreeformBlock[])
     : [];
+  const assetNameById = new Map(assets.map((a) => [a.id, a.filename]));
+  const checkDevice = previewDevice ?? { width: 1072, ppi: 300 };
+  const contentWidthPt = computeFreeformContentWidthPt(checkDevice, page);
 
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const [expandedBlockId, setExpandedBlockId] = useState<string | null>(
@@ -647,7 +882,7 @@ export function FreeformEditor({ data, setField, setFields }: TemplateEditorProp
           <div className="space-y-2">
             {blocks.map((blk, idx) => {
               const isExpanded = expandedBlockId === blk.id;
-              const { badge, summary, Icon } = getBlockMeta(blk);
+              const { badge, summary, Icon } = getBlockMeta(blk, assetNameById);
               const known = isKnownFreeformBlock(blk);
 
               return (
@@ -1172,6 +1407,654 @@ export function FreeformEditor({ data, setField, setFields }: TemplateEditorProp
                                       value={dt.align}
                                       onChange={(align) =>
                                         updateBlock(dt.id, () => ({ ...dt, align }))
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {blk.type === 'image' && (() => {
+                            const ib = blk as FreeformImageBlock;
+                            const isMissingAsset = Boolean(
+                              ib.assetId && !assetNameById.has(ib.assetId),
+                            );
+                            return (
+                              <div className="space-y-3">
+                                {isMissingAsset && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E5B87B] bg-[#FFF8EC] px-3 py-2 text-[11px] text-[#7A4B10]">
+                                    <span className="flex items-center gap-1.5">
+                                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                      <span>
+                                        此圖片資產已遭移除（預覽將顯示「圖片已移除」佔位框），請重新選擇圖片或清除。
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(ib.id, () => ({ ...ib, assetId: null }))
+                                      }
+                                      className="cursor-pointer rounded border border-[#D4A564] bg-white px-2 py-0.5 text-[10px] font-medium text-[#7A4B10] hover:border-[#7A4B10]"
+                                    >
+                                      清除引用
+                                    </button>
+                                  </div>
+                                )}
+
+                                <AssetPickerPanel
+                                  selectedAssetId={ib.assetId}
+                                  assets={assets}
+                                  cards={cards}
+                                  currentCardId={currentCardId}
+                                  title="圖片選擇與電子紙抖動風格"
+                                  dither={{
+                                    imageStyle: ib.imageStyle,
+                                    cropPosition: ib.cropPosition,
+                                    contrast: ib.contrast,
+                                    whiteClipEnabled: ib.whiteClipEnabled,
+                                    whiteClip: ib.whiteClip,
+                                  }}
+                                  ditherVariant="white-clip"
+                                  onChangeDither={(patch) =>
+                                    updateBlock(ib.id, () => ({
+                                      ...ib,
+                                      ...(patch.imageStyle !== undefined
+                                        ? { imageStyle: patch.imageStyle }
+                                        : {}),
+                                      ...(patch.cropPosition !== undefined
+                                        ? { cropPosition: patch.cropPosition }
+                                        : {}),
+                                      ...(patch.contrast !== undefined
+                                        ? { contrast: patch.contrast }
+                                        : {}),
+                                      ...(patch.whiteClipEnabled !== undefined
+                                        ? { whiteClipEnabled: patch.whiteClipEnabled }
+                                        : {}),
+                                      ...(patch.whiteClip !== undefined
+                                        ? { whiteClip: patch.whiteClip }
+                                        : {}),
+                                    }))
+                                  }
+                                  onSelectAsset={(assetId) =>
+                                    updateBlock(ib.id, () => ({ ...ib, assetId }))
+                                  }
+                                  onUploadImage={async (file) => {
+                                    if (!onUploadAsset) return;
+                                    const uploaded = await onUploadAsset(file);
+                                    if (uploaded) {
+                                      updateBlock(ib.id, (prev) => ({
+                                        ...(prev as FreeformImageBlock),
+                                        assetId: uploaded.id,
+                                      }));
+                                    }
+                                  }}
+                                  onDeleteAsset={async (asset) => {
+                                    if (!onDeleteAsset) return;
+                                    await onDeleteAsset(asset);
+                                  }}
+                                >
+                                  <div className="space-y-3 border-t border-[#EFECE4] pt-3">
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                      <div>
+                                        <label className={labelCls}>圖片寬度比例</label>
+                                        <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                          {IMAGE_WIDTH_OPTIONS.map((opt) => (
+                                            <button
+                                              key={opt.id}
+                                              type="button"
+                                              onClick={() =>
+                                                updateBlock(ib.id, () => ({
+                                                  ...ib,
+                                                  widthPct: opt.id,
+                                                }))
+                                              }
+                                              className={`cursor-pointer rounded py-1 text-center font-mono-tech text-[11px] font-medium transition ${
+                                                ib.widthPct === opt.id
+                                                  ? 'bg-[#141414] text-white'
+                                                  : 'text-[#5E5952] hover:text-[#141414]'
+                                              }`}
+                                            >
+                                              {opt.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      <div>
+                                        <label className={labelCls}>裁切長寬比</label>
+                                        <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                          {IMAGE_ASPECT_OPTIONS.map((opt) => (
+                                            <button
+                                              key={opt.id}
+                                              type="button"
+                                              onClick={() =>
+                                                updateBlock(ib.id, () => ({
+                                                  ...ib,
+                                                  aspect: opt.id,
+                                                }))
+                                              }
+                                              className={`cursor-pointer rounded py-1 text-center text-[10px] font-medium transition ${
+                                                ib.aspect === opt.id
+                                                  ? 'bg-[#141414] text-white'
+                                                  : 'text-[#5E5952] hover:text-[#141414]'
+                                              }`}
+                                            >
+                                              {opt.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                      <div>
+                                        <label className={labelCls}>水平對齊</label>
+                                        <AlignButtonGroup
+                                          value={ib.align}
+                                          onChange={(align) =>
+                                            updateBlock(ib.id, () => ({ ...ib, align }))
+                                          }
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <div className="mb-1 flex items-center justify-between">
+                                          <label className={labelCls + ' mb-0'}>圖說（選填）</label>
+                                          {ib.assetId && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                updateBlock(ib.id, () => ({
+                                                  ...ib,
+                                                  assetId: null,
+                                                }))
+                                              }
+                                              className="cursor-pointer text-[10px] text-[#8A847A] underline hover:text-[#141414]"
+                                            >
+                                              清除選圖
+                                            </button>
+                                          )}
+                                        </div>
+                                        <input
+                                          className={inputCls}
+                                          placeholder="例：京都・冬日窗景"
+                                          value={ib.caption ?? ''}
+                                          onChange={(e) =>
+                                            updateBlock(ib.id, () => ({
+                                              ...ib,
+                                              caption: e.target.value,
+                                            }))
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                </AssetPickerPanel>
+                              </div>
+                            );
+                          })()}
+
+                          {blk.type === 'callout' && (() => {
+                            const cb = blk as FreeformCalloutBlock;
+                            return (
+                              <div className="space-y-3">
+                                <div>
+                                  <label className={labelCls}>小標籤（選填）</label>
+                                  <input
+                                    className={inputCls}
+                                    placeholder="例：NOTE / TIP / 備忘 / TASTING NOTE"
+                                    value={cb.label}
+                                    onChange={(e) =>
+                                      updateBlock(cb.id, () => ({
+                                        ...cb,
+                                        label: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className={labelCls}>引文／提示內容（支援換行）</label>
+                                  <textarea
+                                    rows={3}
+                                    className={inputCls + ' resize-y leading-relaxed'}
+                                    placeholder="輸入提示、備忘或引文內容..."
+                                    value={cb.content}
+                                    onChange={(e) =>
+                                      updateBlock(cb.id, () => ({
+                                        ...cb,
+                                        content: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                  <div>
+                                    <label className={labelCls}>字體家族</label>
+                                    <div className="grid grid-cols-2 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {CALLOUT_FONT_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(cb.id, () => ({ ...cb, font: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                            cb.font === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>字級</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {CALLOUT_SIZE_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(cb.id, () => ({ ...cb, size: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                            cb.size === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>水平對齊</label>
+                                    <AlignButtonGroup
+                                      value={cb.align}
+                                      onChange={(align) =>
+                                        updateBlock(cb.id, () => ({ ...cb, align }))
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {blk.type === 'kv' && (() => {
+                            const kb = blk as FreeformKvBlock;
+                            return (
+                              <div className="space-y-3">
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                  <div>
+                                    <label className={labelCls}>列分隔樣式</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {KV_STYLE_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(kb.id, () => ({ ...kb, style: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[10px] font-medium transition ${
+                                            kb.style === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>字體家族</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {KV_FONT_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(kb.id, () => ({ ...kb, font: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                            kb.font === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>字級</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {KV_SIZE_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(kb.id, () => ({ ...kb, size: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                            kb.size === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <FreeformKvItemsEditor
+                                  block={kb}
+                                  onChangeItems={(items) =>
+                                    updateBlock(kb.id, () => ({ ...kb, items }))
+                                  }
+                                />
+                              </div>
+                            );
+                          })()}
+
+                          {blk.type === 'barcode' && (() => {
+                            const bc = blk as FreeformBarcodeBlock;
+                            const barcodeType: BarcodeType = BARCODE_TYPES.includes(bc.barcodeType)
+                              ? bc.barcodeType
+                              : 'decorative';
+                            const activeOpt =
+                              BARCODE_TYPE_OPTIONS.find((opt) => opt.value === barcodeType) ??
+                              BARCODE_TYPE_OPTIONS[0];
+                            const barcodeSpec = buildBarcodeRenderSpec({
+                              type: barcodeType,
+                              value: bc.value,
+                              device: checkDevice,
+                              maxWidthPt: contentWidthPt,
+                            });
+                            const hasSavedDefaultBarcode = Boolean(
+                              defaultBarcode &&
+                                (defaultBarcode.type !== 'decorative' ||
+                                  defaultBarcode.value.trim().length > 0),
+                            );
+                            const matchesDefaultBarcode = Boolean(
+                              defaultBarcode &&
+                                barcodeType === defaultBarcode.type &&
+                                bc.value === defaultBarcode.value,
+                            );
+
+                            return (
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className={labelCls + ' mb-0'}>條碼類型</span>
+                                  {hasSavedDefaultBarcode &&
+                                    defaultBarcode &&
+                                    !matchesDefaultBarcode && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateBlock(bc.id, () => ({
+                                            ...bc,
+                                            barcodeType: defaultBarcode.type,
+                                            value: defaultBarcode.value,
+                                          }))
+                                        }
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#D4CEC2] bg-white px-2 py-0.5 text-[11px] font-medium text-[#141414] hover:border-[#141414]"
+                                      >
+                                        <Sparkles className="h-3 w-3" />
+                                        套用預設條碼
+                                      </button>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                  {BARCODE_TYPE_OPTIONS.map((opt) => (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(bc.id, () => ({
+                                          ...bc,
+                                          barcodeType: opt.value,
+                                          value:
+                                            opt.value === 'tw-carrier' && bc.value
+                                              ? normalizeBarcodeInput('tw-carrier', bc.value)
+                                              : bc.value,
+                                        }))
+                                      }
+                                      className={`cursor-pointer rounded border px-2 py-1.5 text-xs font-medium transition ${
+                                        barcodeType === opt.value
+                                          ? 'border-[#141414] bg-[#141414] text-[#F7F5F0]'
+                                          : 'border-[#DFD9CE] bg-white text-[#5E5952] hover:border-[#141414]'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                <p className="text-[11px] leading-relaxed text-[#6B665E]">
+                                  {activeOpt.description}
+                                </p>
+
+                                {barcodeType !== 'none' && (
+                                  <>
+                                    <div>
+                                      <label className={labelCls}>
+                                        {barcodeType === 'tw-carrier'
+                                          ? '條碼內容（手機載具）'
+                                          : barcodeType === 'code128'
+                                            ? '條碼內容（Code 128）'
+                                            : '條碼下方文字'}
+                                      </label>
+                                      <input
+                                        className={`${inputCls} ${barcodeType !== 'decorative' ? 'font-mono-tech' : ''}`}
+                                        placeholder={activeOpt.placeholder}
+                                        value={bc.value}
+                                        onChange={(e) =>
+                                          updateBlock(bc.id, () => ({
+                                            ...bc,
+                                            value: e.target.value,
+                                          }))
+                                        }
+                                        onBlur={() => {
+                                          if (barcodeType === 'tw-carrier' && bc.value) {
+                                            const normalized = normalizeBarcodeInput(
+                                              'tw-carrier',
+                                              bc.value,
+                                            );
+                                            if (normalized !== bc.value) {
+                                              updateBlock(bc.id, () => ({
+                                                ...bc,
+                                                value: normalized,
+                                              }));
+                                            }
+                                          }
+                                        }}
+                                      />
+
+                                      {barcodeSpec.mode === 'scannable' && (
+                                        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#2F6B3E]">
+                                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                          <span>
+                                            已達實掃規格（
+                                            {barcodeSpec.symbology === 'code39'
+                                              ? 'Code 39'
+                                              : 'Code 128'}{' '}
+                                            · 窄線 {barcodeSpec.unitPx}px / {barcodeSpec.xDimMm}mm ·
+                                            像素對齊）
+                                          </span>
+                                        </div>
+                                      )}
+
+                                      {barcodeSpec.mode === 'invalid' &&
+                                        barcodeSpec.errorMessage && (
+                                          <div className="mt-1.5 flex items-start gap-1.5 rounded border border-[#E5B87B] bg-[#FFF8EC] px-2.5 py-1.5 text-[11px] text-[#7A4B10]">
+                                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                            <span>{barcodeSpec.errorMessage}</span>
+                                          </div>
+                                        )}
+                                    </div>
+
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                      <div>
+                                        <label className={labelCls}>上方小標籤（選填）</label>
+                                        <input
+                                          className={inputCls}
+                                          placeholder="例：手機載具 / 會員卡"
+                                          value={bc.caption}
+                                          onChange={(e) =>
+                                            updateBlock(bc.id, () => ({
+                                              ...bc,
+                                              caption: e.target.value,
+                                            }))
+                                          }
+                                        />
+                                      </div>
+
+                                      <div>
+                                        <label className={labelCls}>水平對齊</label>
+                                        <AlignButtonGroup
+                                          value={bc.align}
+                                          onChange={(align) =>
+                                            updateBlock(bc.id, () => ({ ...bc, align }))
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {blk.type === 'qrcode' && (() => {
+                            const qr = blk as FreeformQrCodeBlock;
+                            const qrSpec = buildQrCodeRenderSpec({
+                              content: qr.content,
+                              size: qr.size,
+                              ecLevel: qr.ecLevel,
+                              device: checkDevice,
+                              maxWidthPt: contentWidthPt,
+                            });
+
+                            return (
+                              <div className="space-y-3">
+                                <div>
+                                  <label className={labelCls}>
+                                    QR Code 內容（網址、Wi-Fi 字串或任意文字）
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    className={inputCls + ' font-mono-tech resize-y leading-relaxed'}
+                                    placeholder="https://example.com 或 WIFI:T:WPA;S:GuestWiFi;P:password123;;"
+                                    value={qr.content}
+                                    onChange={(e) =>
+                                      updateBlock(qr.id, () => ({
+                                        ...qr,
+                                        content: e.target.value,
+                                      }))
+                                    }
+                                  />
+
+                                  {qrSpec.mode === 'scannable' && (
+                                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#2F6B3E]">
+                                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                      <span>
+                                        已達實掃規格（QR V{qrSpec.version} · {qrSpec.size}×
+                                        {qrSpec.size} 模組 · 單點 {qrSpec.unitPx}px /{' '}
+                                        {qrSpec.xDimMm}mm · 像素對齊）
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {qrSpec.mode === 'invalid' && qrSpec.errorMessage && (
+                                    <div className="mt-1.5 flex items-start gap-1.5 rounded border border-[#E5B87B] bg-[#FFF8EC] px-2.5 py-1.5 text-[11px] text-[#7A4B10]">
+                                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                      <span>{qrSpec.errorMessage}</span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div>
+                                  <label className={labelCls}>底部說明（選填）</label>
+                                  <input
+                                    className={inputCls}
+                                    placeholder="例：掃描連線訪客 Wi-Fi"
+                                    value={qr.caption}
+                                    onChange={(e) =>
+                                      updateBlock(qr.id, () => ({
+                                        ...qr,
+                                        caption: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                  <div>
+                                    <label className={labelCls}>顯示尺寸</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {QR_SIZE_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(qr.id, () => ({ ...qr, size: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                            qr.size === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>容錯等級</label>
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                      {QR_EC_OPTIONS.map((opt) => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            updateBlock(qr.id, () => ({ ...qr, ecLevel: opt.id }))
+                                          }
+                                          className={`cursor-pointer rounded py-1 text-center font-mono-tech text-[10px] font-medium transition ${
+                                            qr.ecLevel === opt.id
+                                              ? 'bg-[#141414] text-white'
+                                              : 'text-[#5E5952] hover:text-[#141414]'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className={labelCls}>水平對齊</label>
+                                    <AlignButtonGroup
+                                      value={qr.align}
+                                      onChange={(align) =>
+                                        updateBlock(qr.id, () => ({ ...qr, align }))
                                       }
                                     />
                                   </div>

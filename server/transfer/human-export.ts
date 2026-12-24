@@ -2,15 +2,22 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { buildBarcodeRenderSpec, normalizeBarcodeInput } from '../../shared/barcode.js';
-import { formatFreeformDateTime } from '../../shared/freeform.js';
+import { extractCardAssetIds } from '../../shared/card-assets.js';
+import { computeFreeformContentWidthPt, formatFreeformDateTime } from '../../shared/freeform.js';
+import { buildQrCodeRenderSpec } from '../../shared/qrcode.js';
 import {
   BARCODE_TYPES,
   type BarcodeType,
   type CardRecord,
+  type FreeformBarcodeBlock,
+  type FreeformCalloutBlock,
   type FreeformCardData,
   type FreeformDateTimeBlock,
   type FreeformDividerBlock,
+  type FreeformImageBlock,
+  type FreeformKvBlock,
   type FreeformListBlock,
+  type FreeformQrCodeBlock,
   type FreeformSpacerBlock,
   type FreeformTextBlock,
   type ReadingNoteRecord,
@@ -55,6 +62,8 @@ export interface ResolvedCardImage {
 export interface CardMarkdownExportOptions {
   imageRelPath?: string;
   imageFilename?: string;
+  imageRelPathsByAssetId?: ReadonlyMap<string, string>;
+  imageFilenamesByAssetId?: ReadonlyMap<string, string>;
 }
 
 export interface SingleCardExportPayload {
@@ -167,23 +176,44 @@ function parseTemplateData(card: CardRecord): Record<string, unknown> {
   }
 }
 
+export function resolveAssetImageById(ctx: AppContext, assetId: string): ResolvedCardImage | null {
+  const info = ctx.assetsRepo.getStoragePath(assetId);
+  if (!info || !existsSync(info.path)) return null;
+  const buffer = readFileSync(info.path);
+  const ext =
+    EXT_BY_MIME[info.mimeType] ||
+    extname(info.path).toLowerCase() ||
+    extname(info.filename).toLowerCase() ||
+    '.jpg';
+  const mimeType = info.mimeType || MIME_BY_EXT[ext] || 'image/jpeg';
+  return {
+    key: assetId,
+    filename: info.filename || `${assetId}${ext}`,
+    ext,
+    mimeType,
+    buffer,
+    isSample: false,
+  };
+}
+
+export function resolveCardImagesByAssetId(
+  ctx: AppContext,
+  card: CardRecord,
+): Map<string, ResolvedCardImage> {
+  const map = new Map<string, ResolvedCardImage>();
+  for (const assetId of extractCardAssetIds(card)) {
+    const resolved = resolveAssetImageById(ctx, assetId);
+    if (resolved) {
+      map.set(assetId, resolved);
+    }
+  }
+  return map;
+}
+
 export function resolveCardImage(ctx: AppContext, card: CardRecord): ResolvedCardImage | null {
   if (card.assetId) {
-    const info = ctx.assetsRepo.getStoragePath(card.assetId);
-    if (info && existsSync(info.path)) {
-      const buffer = readFileSync(info.path);
-      const ext =
-        EXT_BY_MIME[info.mimeType] || extname(info.path).toLowerCase() || extname(info.filename).toLowerCase() || '.jpg';
-      const mimeType = info.mimeType || MIME_BY_EXT[ext] || 'image/jpeg';
-      return {
-        key: card.assetId,
-        filename: info.filename || `${card.assetId}${ext}`,
-        ext,
-        mimeType,
-        buffer,
-        isSample: false,
-      };
-    }
+    const resolved = resolveAssetImageById(ctx, card.assetId);
+    if (resolved) return resolved;
   }
 
   const plugin = TEMPLATE_PLUGINS[card.templateId];
@@ -657,6 +687,85 @@ export function renderCardMarkdown(
             lines.push(`**${resolved.inlineText}**`);
             break;
           }
+          case 'image': {
+            const ib = blk as FreeformImageBlock;
+            if (!ib.assetId) break;
+            const caption = (ib.caption ?? '').trim();
+            const relPath = options.imageRelPathsByAssetId?.get(ib.assetId);
+            const filename = options.imageFilenamesByAssetId?.get(ib.assetId);
+            lines.push('');
+            if (relPath) {
+              const alt = caption || filename || 'image';
+              lines.push(`![${alt}](${encodeMdLinkPath(relPath)})`);
+              if (caption) {
+                lines.push(`*${caption}*`);
+              }
+            } else if (filename) {
+              lines.push(
+                `*（影像資產：\`${filename}\`${caption ? ` — ${caption}` : ''}；如需一併打包原圖請使用設定中心「整庫 Markdown 合集」匯出）*`,
+              );
+            } else {
+              lines.push(`*（圖片已移除${caption ? ` — ${caption}` : ''}）*`);
+            }
+            break;
+          }
+          case 'callout': {
+            const cb = blk as FreeformCalloutBlock;
+            const label = cb.label.trim();
+            const content = cb.content.trim();
+            if (!label && !content) break;
+            lines.push('');
+            if (label && content) {
+              lines.push(`> **${label}**`);
+              lines.push('>');
+              lines.push(...toBlockquoteLines(content));
+            } else if (label) {
+              lines.push(`> **${label}**`);
+            } else {
+              lines.push(...toBlockquoteLines(content));
+            }
+            break;
+          }
+          case 'kv': {
+            const kb = blk as FreeformKvBlock;
+            const rows = (kb.items ?? []).filter((it) => it.key?.trim() || it.value?.trim());
+            if (rows.length === 0) break;
+            lines.push('');
+            lines.push('| 項目 | 內容 |');
+            lines.push('| :--- | ---: |');
+            for (const row of rows) {
+              lines.push(`| ${escapeMdTableCell(row.key || '')} | ${escapeMdTableCell(row.value || '')} |`);
+            }
+            break;
+          }
+          case 'barcode': {
+            const bc = blk as FreeformBarcodeBlock;
+            if (bc.barcodeType === 'none') break;
+            const normalized = normalizeBarcodeInput(bc.barcodeType, bc.value || '');
+            const caption = bc.caption.trim();
+            const prefix =
+              caption ||
+              (bc.barcodeType === 'tw-carrier'
+                ? '手機載具'
+                : bc.barcodeType === 'code128'
+                  ? '通用條碼'
+                  : '條碼');
+            if (!normalized && !caption) break;
+            lines.push('');
+            lines.push(normalized ? `**${prefix}**：\`${normalized}\`` : `**${prefix}**`);
+            break;
+          }
+          case 'qrcode': {
+            const qr = blk as FreeformQrCodeBlock;
+            const content = qr.content.trim();
+            if (!content) break;
+            const caption = qr.caption.trim();
+            lines.push('');
+            lines.push(
+              caption ? `**QR Code（${caption}）**：\`${content}\`` : `**QR Code**：\`${content}\``,
+            );
+            break;
+          }
           default: {
             lines.push('');
             lines.push(`<!-- unsupported freeform block: ${blk.type} -->`);
@@ -701,8 +810,14 @@ export function renderCardMarkdown(
 
 export function exportCardMarkdown(ctx: AppContext, card: CardRecord): SingleCardExportPayload {
   const img = resolveCardImage(ctx, card);
+  const blockImgs = resolveCardImagesByAssetId(ctx, card);
+  const imageFilenamesByAssetId = new Map<string, string>();
+  for (const [id, resolved] of blockImgs.entries()) {
+    imageFilenamesByAssetId.set(id, resolved.filename);
+  }
   const markdown = renderCardMarkdown(card, {
     imageFilename: img?.filename,
+    imageFilenamesByAssetId,
   });
   const stem = sanitizeFilenameStem(card.title || card.templateId, `${card.templateId}-${card.id.slice(0, 8)}`);
   return {
@@ -1265,6 +1380,53 @@ body {
 .freeform-list li { margin: 4px 0; }
 .freeform-calendar-hero { display: inline-flex; align-items: baseline; gap: 12px; }
 .freeform-calendar-day { font-size: 38px; line-height: 1; font-weight: 700; }
+.freeform-image { margin: 0; }
+.freeform-image img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); }
+.freeform-image figcaption { margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
+.freeform-image-missing {
+  border: 1px dashed var(--ink-muted);
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-muted);
+  background: var(--surface);
+}
+.freeform-callout {
+  border-left: 3px solid var(--ink);
+  padding: 6px 0 6px 14px;
+}
+.freeform-callout-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+.freeform-kv { display: flex; flex-direction: column; gap: 4px; }
+.freeform-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+.freeform-kv.style-ruled .freeform-kv-row:not(:last-child) {
+  border-bottom: 1px solid var(--rule);
+}
+.freeform-kv.style-dotted .freeform-kv-leader {
+  flex: 1;
+  border-bottom: 1px dotted var(--ink-muted);
+  margin: 0 4px;
+  transform: translateY(-3px);
+}
+.freeform-kv-key { color: var(--ink-soft); }
+.freeform-kv-val { font-weight: 700; color: var(--ink); text-align: right; }
+.freeform-code-block { padding: 4px 0; }
+.freeform-code-caption {
+  font-size: 11px;
+  color: var(--ink-muted);
+  letter-spacing: 0.08em;
+}
 .freeform-unsupported {
   border: 1px dashed var(--rule);
   padding: 6px 10px;
@@ -1281,7 +1443,11 @@ body {
 
 export function renderCardHtmlArticle(
   card: CardRecord,
-  options: { imageDataUri?: string; anchorId?: string } = {},
+  options: {
+    imageDataUri?: string;
+    imageDataUrisByAssetId?: ReadonlyMap<string, string>;
+    anchorId?: string;
+  } = {},
 ): string {
   const plugin = TEMPLATE_PLUGINS[card.templateId];
   const data = parseTemplateData(card);
@@ -1746,6 +1912,139 @@ export function renderCardHtmlArticle(
             }
             break;
           }
+          case 'image': {
+            const ib = blk as FreeformImageBlock;
+            if (!ib.assetId) break;
+            const dataUri = options.imageDataUrisByAssetId?.get(ib.assetId);
+            const caption = (ib.caption ?? '').trim();
+            const marginCss =
+              ib.align === 'center'
+                ? 'margin-left:auto;margin-right:auto'
+                : ib.align === 'right'
+                  ? 'margin-left:auto;margin-right:0'
+                  : 'margin-left:0;margin-right:auto';
+            if (dataUri) {
+              blockHtmlParts.push(`
+                <figure class="freeform-image" style="width:${ib.widthPct}%;${marginCss};text-align:${ib.align}">
+                  <img src="${dataUri}" alt="${escapeHtml(caption || 'image')}" style="width:100%" />
+                  ${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}
+                </figure>
+              `);
+            } else {
+              blockHtmlParts.push(`
+                <div class="freeform-image-missing" style="width:${ib.widthPct}%;${marginCss}">
+                  <div class="mono" style="font-size:10px;letter-spacing:0.12em">IMAGE REMOVED</div>
+                  <div>圖片已移除</div>
+                </div>
+              `);
+            }
+            break;
+          }
+          case 'callout': {
+            const cb = blk as FreeformCalloutBlock;
+            const label = cb.label.trim();
+            const content = cb.content.trim();
+            if (!label && !content) break;
+            const calloutSizePx = cb.size === 'sm' ? '13px' : cb.size === 'lg' ? '17px' : '15px';
+            const cls = ['freeform-callout', fontClassOf(cb.font)].filter(Boolean).join(' ');
+            blockHtmlParts.push(`
+              <div class="${cls}" style="text-align:${cb.align};font-size:${calloutSizePx}">
+                ${label ? `<div class="freeform-callout-label mono">${escapeHtml(label)}</div>` : ''}
+                ${content ? `<p class="freeform-text" style="color:var(--ink-soft)">${escapeHtml(content)}</p>` : ''}
+              </div>
+            `);
+            break;
+          }
+          case 'kv': {
+            const kb = blk as FreeformKvBlock;
+            const rows = (kb.items ?? []).filter((it) => it.key?.trim() || it.value?.trim());
+            if (rows.length === 0) break;
+            const kvSizePx = kb.size === 'sm' ? '13px' : kb.size === 'lg' ? '17px' : '15px';
+            const cls = ['freeform-kv', `style-${kb.style}`, fontClassOf(kb.font)]
+              .filter(Boolean)
+              .join(' ');
+            const rowsHtml = rows
+              .map((row) => {
+                const k = escapeHtml(row.key.trim());
+                const v = escapeHtml(row.value.trim());
+                const leader =
+                  kb.style === 'dotted' && row.key.trim() && row.value.trim()
+                    ? '<span class="freeform-kv-leader" aria-hidden="true"></span>'
+                    : '';
+                return `<div class="freeform-kv-row"><span class="freeform-kv-key">${k}</span>${leader}<span class="freeform-kv-val">${v}</span></div>`;
+              })
+              .join('');
+            blockHtmlParts.push(`<div class="${cls}" style="font-size:${kvSizePx}">${rowsHtml}</div>`);
+            break;
+          }
+          case 'barcode': {
+            const bc = blk as FreeformBarcodeBlock;
+            if (bc.barcodeType === 'none') break;
+            const maxWidthPt = computeFreeformContentWidthPt(DEFAULT_DEVICE, page);
+            const spec = buildBarcodeRenderSpec({
+              type: bc.barcodeType,
+              value: bc.value,
+              device: DEFAULT_DEVICE,
+              maxWidthPt,
+            });
+            const caption = bc.caption.trim();
+            let svgHtml = '';
+            if (spec.mode === 'scannable') {
+              const totalW = spec.quietLeftPt + spec.barsWidthPt + spec.quietRightPt;
+              const svgH = spec.heightPt + 6;
+              const rects = spec.bars
+                .map(
+                  (bar) =>
+                    `<rect x="${(spec.quietLeftPt + bar.x * spec.unitPt).toFixed(2)}" y="3" width="${(bar.w * spec.unitPt).toFixed(2)}" height="${spec.heightPt.toFixed(2)}" fill="#000000" />`,
+                )
+                .join('');
+              svgHtml = `<div style="margin:4px 0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW.toFixed(2)} ${svgH.toFixed(2)}" style="max-width:100%;width:${Math.round(totalW * 1.15)}px;height:auto;background:#ffffff;display:inline-block" role="img" aria-label="${escapeHtml(spec.displayText)}">${rects}</svg></div>`;
+            } else if (spec.mode === 'invalid' && spec.errorMessage) {
+              svgHtml = `<div class="freeform-unsupported mono">${escapeHtml(spec.typeLabel)} · ${escapeHtml(spec.errorMessage)}</div>`;
+            }
+            blockHtmlParts.push(`
+              <div class="freeform-code-block" style="text-align:${bc.align}">
+                ${caption ? `<div class="freeform-code-caption mono">${escapeHtml(caption)}</div>` : ''}
+                ${svgHtml}
+                ${spec.displayText ? `<div class="mono" style="font-size:12px;letter-spacing:0.12em">${escapeHtml(spec.displayText)}</div>` : ''}
+              </div>
+            `);
+            break;
+          }
+          case 'qrcode': {
+            const qr = blk as FreeformQrCodeBlock;
+            const maxWidthPt = computeFreeformContentWidthPt(DEFAULT_DEVICE, page);
+            const spec = buildQrCodeRenderSpec({
+              content: qr.content,
+              size: qr.size,
+              ecLevel: qr.ecLevel,
+              device: DEFAULT_DEVICE,
+              maxWidthPt,
+            });
+            if (spec.mode === 'empty') break;
+            const caption = qr.caption.trim();
+            if (spec.mode === 'scannable') {
+              const totalModules = spec.size + spec.quietModules * 2;
+              const pxWidth = Math.max(96, Math.round(spec.boxSizePt * 1.35));
+              const rects = spec.rects
+                .map(
+                  (r) =>
+                    `<rect x="${r.x + spec.quietModules}" y="${r.y + spec.quietModules}" width="${r.w}" height="1" fill="#000000" />`,
+                )
+                .join('');
+              blockHtmlParts.push(`
+                <div class="freeform-code-block" style="text-align:${qr.align}">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${totalModules}" shape-rendering="crispEdges" style="width:${pxWidth}px;max-width:100%;height:auto;background:#ffffff;border:1px solid var(--rule);display:inline-block" role="img" aria-label="${escapeHtml(caption || spec.content)}"><rect width="${totalModules}" height="${totalModules}" fill="#ffffff" />${rects}</svg>
+                  ${caption ? `<div class="freeform-code-caption" style="margin-top:4px">${escapeHtml(caption)}</div>` : ''}
+                </div>
+              `);
+            } else if (spec.errorMessage) {
+              blockHtmlParts.push(
+                `<div class="freeform-unsupported mono">QR CODE · ${escapeHtml(spec.errorMessage)}</div>`,
+              );
+            }
+            break;
+          }
           default: {
             blockHtmlParts.push(
               `<div class="freeform-unsupported mono">UNSUPPORTED BLOCK · ${escapeHtml(blk.type)}</div>`,
@@ -1812,8 +2111,15 @@ export function renderCardHtmlArticle(
 
 export function exportCardHtml(ctx: AppContext, card: CardRecord): SingleCardExportPayload {
   const img = resolveCardImage(ctx, card);
+  const blockImgs = resolveCardImagesByAssetId(ctx, card);
+  const imageDataUrisByAssetId = new Map<string, string>();
+  for (const [id, resolved] of blockImgs.entries()) {
+    const uri = imageToDataUri(resolved);
+    if (uri) imageDataUrisByAssetId.set(id, uri);
+  }
   const articleHtml = renderCardHtmlArticle(card, {
     imageDataUri: imageToDataUri(img),
+    imageDataUrisByAssetId,
   });
   const title = card.title || TEMPLATE_PLUGINS[card.templateId]?.meta.defaultTitle || 'eink-board 卡片';
   const html = `<!doctype html>
@@ -1936,6 +2242,19 @@ export function exportLibraryMarkdownZip(ctx: AppContext, now = new Date()): Lib
       imageRelPath = `../${assetZipPath}`;
     }
 
+    const blockImgs = resolveCardImagesByAssetId(ctx, card);
+    const imageRelPathsByAssetId = new Map<string, string>();
+    const imageFilenamesByAssetId = new Map<string, string>();
+    for (const [assetId, resolved] of blockImgs.entries()) {
+      const assetZipPath = `assets/${resolved.key}${resolved.ext}`;
+      if (!assetsAdded.has(assetZipPath)) {
+        files[assetZipPath] = [new Uint8Array(resolved.buffer), { level: 0 }];
+        assetsAdded.add(assetZipPath);
+      }
+      imageRelPathsByAssetId.set(assetId, `../${assetZipPath}`);
+      imageFilenamesByAssetId.set(assetId, resolved.filename);
+    }
+
     const stem = sanitizeFilenameStem(
       card.title || card.templateId,
       `${card.templateId}-${card.id.slice(0, 8)}`,
@@ -1944,6 +2263,8 @@ export function exportLibraryMarkdownZip(ctx: AppContext, now = new Date()): Lib
     const mdContent = renderCardMarkdown(card, {
       imageRelPath,
       imageFilename: img?.filename,
+      imageRelPathsByAssetId,
+      imageFilenamesByAssetId,
     });
     files[mdPath] = [strToU8(mdContent), { level: 6 }];
 
@@ -2055,7 +2376,17 @@ export function exportLibraryHtml(ctx: AppContext, now = new Date()): LibraryHtm
   const imageDataUriCache = new Map<string, string>();
   const grouped = new Map<
     string,
-    { order: number; folder: string; label: string; cards: Array<{ card: CardRecord; anchorId: string; imageDataUri?: string }> }
+    {
+      order: number;
+      folder: string;
+      label: string;
+      cards: Array<{
+        card: CardRecord;
+        anchorId: string;
+        imageDataUri?: string;
+        imageDataUrisByAssetId?: ReadonlyMap<string, string>;
+      }>;
+    }
   >();
 
   let cardIndex = 0;
@@ -2075,6 +2406,19 @@ export function exportLibraryHtml(ctx: AppContext, now = new Date()): LibraryHtm
       }
     }
 
+    const blockImgs = resolveCardImagesByAssetId(ctx, card);
+    const imageDataUrisByAssetId = new Map<string, string>();
+    for (const [assetId, resolved] of blockImgs.entries()) {
+      const cached = imageDataUriCache.get(resolved.key);
+      if (cached) {
+        imageDataUrisByAssetId.set(assetId, cached);
+      } else {
+        const uri = imageToDataUri(resolved)!;
+        imageDataUriCache.set(resolved.key, uri);
+        imageDataUrisByAssetId.set(assetId, uri);
+      }
+    }
+
     const group = grouped.get(meta.folder) ?? {
       order: meta.order,
       folder: meta.folder,
@@ -2085,6 +2429,7 @@ export function exportLibraryHtml(ctx: AppContext, now = new Date()): LibraryHtm
       card,
       anchorId: `card-${cardIndex}`,
       imageDataUri,
+      imageDataUrisByAssetId,
     });
     grouped.set(meta.folder, group);
   }
@@ -2148,6 +2493,7 @@ export function exportLibraryHtml(ctx: AppContext, now = new Date()): LibraryHtm
                     renderCardHtmlArticle(item.card, {
                       anchorId: item.anchorId,
                       imageDataUri: item.imageDataUri,
+                      imageDataUrisByAssetId: item.imageDataUrisByAssetId,
                     }),
                   )
                   .join('\n')}

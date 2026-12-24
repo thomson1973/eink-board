@@ -1,8 +1,9 @@
 // 07 自由版型工作台（Freeform Studio）
 // 策展式自由組版引擎：延續 300 PPI Carta 實機校準（字級 >= 6.0pt、灰階 <= luma(120)）
-// 支援頁面框線／邊距／垂直對齊／頁首頁尾與 5 類積木垂直堆疊，並對未知積木安全降級
+// 支援頁面框線／邊距／垂直對齊／頁首頁尾與 10 類積木垂直堆疊，並對未知積木安全降級
 
 #import "design-tokens.typ": *
+#import "barcode.typ": render-barcode
 
 #let data = json(bytes(sys.inputs.data))
 #let device = data.device
@@ -563,6 +564,238 @@
   ]
 }
 
+#let render-callout-block(blk) = {
+  let lbl = blk.at("label", default: "").trim()
+  let content = blk.at("content", default: "").trim()
+  if lbl == "" and content == "" {
+    return none
+  }
+
+  let font-fam = to-font(blk.at("font", default: "serif"))
+  let sz = if blk.at("size", default: "md") == "sm" {
+    7.2pt * ts
+  } else if blk.at("size", default: "md") == "lg" {
+    9.8pt * ts
+  } else {
+    8.4pt * ts
+  }
+  let ha = to-h-align(blk.at("align", default: "left"))
+
+  block(
+    width: 100%,
+    below: 0pt,
+    stroke: (left: 1.8pt * sw + ink-black),
+    inset: (left: 9pt * s, top: 2.5pt * s, bottom: 2.5pt * s, right: 2pt * s),
+  )[
+    #align(ha)[
+      #if lbl != "" [
+        #text(
+          font: mono-fonts,
+          size: 6.0pt * ts,
+          weight: "bold",
+          tracking: 0.12em,
+          fill: ink-secondary,
+        )[#lbl]
+        #if content != "" [#v(2.5pt * s)]
+      ]
+      #if content != "" [
+        #par(leading: 0.66em, spacing: 0.45em, justify: false)[
+          #text(font: font-fam, size: sz, fill: ink-strong)[#content]
+        ]
+      ]
+    ]
+  ]
+}
+
+#let render-kv-block(blk) = {
+  let items = blk.at("items", default: ()).filter(it => it.at("key", default: "").trim() != "" or it.at("value", default: "").trim() != "")
+  if items.len() == 0 {
+    return none
+  }
+
+  let font-fam = to-font(blk.at("font", default: "sans"))
+  let sz-name = blk.at("size", default: "md")
+  let sz = if sz-name == "sm" {
+    7.0pt * ts
+  } else if sz-name == "lg" {
+    9.6pt * ts
+  } else {
+    8.2pt * ts
+  }
+  let style = blk.at("style", default: "ruled")
+  let row-pad = if sz-name == "lg" { 4.2pt * s } else { 3.2pt * s }
+
+  block(width: 100%, below: 0pt)[
+    #for (idx, item) in items.enumerate() [
+      #let k = item.at("key", default: "").trim()
+      #let v = item.at("value", default: "").trim()
+      #let is-last = idx == items.len() - 1
+      #let key-el = text(font: font-fam, size: sz, weight: "medium", fill: ink-secondary)[#k]
+      #let val-el = text(font: font-fam, size: sz, weight: "bold", fill: ink-black)[#v]
+
+      #if style == "ruled" [
+        #block(
+          width: 100%,
+          above: 0pt,
+          below: 0pt,
+          inset: (
+            top: if idx == 0 { 0pt } else { row-pad },
+            bottom: if is-last { 0pt } else { row-pad },
+          ),
+          stroke: if is-last { none } else { (bottom: stroke-item) },
+        )[
+          #grid(
+            columns: (auto, 1fr),
+            column-gutter: 10pt * s,
+            align: (left + top, right + top),
+            key-el,
+            val-el,
+          )
+        ]
+      ] else if style == "dotted" [
+        #block(
+          width: 100%,
+          above: 0pt,
+          below: if is-last { 0pt } else { row-pad * 1.45 },
+        )[
+          #grid(
+            columns: (auto, 1fr, auto),
+            column-gutter: 5pt * s,
+            align: (left + bottom, center + bottom, right + bottom),
+            key-el,
+            if k != "" and v != "" {
+              move(
+                dy: -2.2pt * s,
+                line(
+                  length: 100%,
+                  stroke: (paint: ink-muted, thickness: 0.45pt * sw, dash: (0.8pt * s, 2.2pt * s)),
+                ),
+              )
+            },
+            val-el,
+          )
+        ]
+      ] else [
+        #block(
+          width: 100%,
+          above: 0pt,
+          below: if is-last { 0pt } else { row-pad * 1.45 },
+        )[
+          #grid(
+            columns: (auto, 1fr),
+            column-gutter: 10pt * s,
+            align: (left + top, right + top),
+            key-el,
+            val-el,
+          )
+        ]
+      ]
+    ]
+  ]
+}
+
+#let render-barcode-block(blk) = {
+  let spec = blk.at("resolved", default: none)
+  if spec == none or spec.mode == "none" {
+    return none
+  }
+
+  let ha = to-h-align(blk.at("align", default: "center"))
+  let caption = blk.at("caption", default: "").trim()
+
+  block(width: 100%, below: 0pt)[
+    #if caption != "" [
+      #align(ha)[
+        #text(
+          font: mono-fonts,
+          size: 6.0pt * ts,
+          weight: "bold",
+          tracking: 0.1em,
+          fill: ink-secondary,
+        )[#caption]
+      ]
+      #v(2.5pt * s)
+    ]
+    #render-barcode(
+      spec,
+      alignment: ha,
+      mono-fonts: mono-fonts,
+      sans-fonts: sans-fonts,
+      ink-black: ink-black,
+      ink-secondary: ink-secondary,
+      ink-muted: ink-muted,
+    )
+  ]
+}
+
+#let render-qrcode-block(blk) = {
+  let spec = blk.at("resolved", default: none)
+  if spec == none or spec.mode == "empty" {
+    return none
+  }
+
+  let ha = to-h-align(blk.at("align", default: "center"))
+  let caption = blk.at("caption", default: "").trim()
+
+  block(width: 100%, below: 0pt)[
+    #if spec.mode == "scannable" [
+      #align(ha)[
+        #block(width: spec.boxSizePt * 1pt, below: 0pt)[
+          #box(
+            fill: white,
+            inset: spec.quietPt * 1pt,
+            stroke: (paint: ink-muted, thickness: 0.35pt * sw),
+          )[
+            #box(
+              width: spec.matrixPt * 1pt,
+              height: spec.matrixPt * 1pt,
+            )[
+              #for r in spec.rects [
+                #place(
+                  top + left,
+                  dx: r.x * spec.unitPt * 1pt,
+                  dy: r.y * spec.unitPt * 1pt,
+                  rect(
+                    width: r.w * spec.unitPt * 1pt,
+                    height: spec.unitPt * 1pt,
+                    fill: ink-black,
+                    stroke: none,
+                  ),
+                )
+              ]
+            ]
+          ]
+          #if caption != "" [
+            #v(3pt * s)
+            #align(center)[
+              #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
+            ]
+          ]
+        ]
+      ]
+    ] else [
+      #align(ha)[
+        #block(width: 100%, below: 0pt)[
+          #box(
+            width: 100%,
+            fill: white,
+            stroke: (paint: ink-muted, thickness: 0.65pt * sw, dash: "dashed"),
+            inset: (x: 8pt * s, y: 4.5pt * s),
+          )[
+            #text(font: mono-fonts, size: 6.0pt * ts, weight: "bold", tracking: 0.08em, fill: ink-black)[
+              QR CODE · 格式未完成
+            ]\
+            #v(1.5pt * s)
+            #text(font: sans-fonts, size: 6.0pt * ts, fill: ink-secondary)[
+              #spec.errorMessage
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+}
+
 #let render-unknown-block(blk) = {
   block(
     width: 100%,
@@ -590,6 +823,16 @@
     let resolved = blk.at("resolved", default: none)
     let status = if resolved != none { resolved.at("status", default: "empty") } else { "empty" }
     status != "empty"
+  } else if blk.type == "callout" {
+    blk.at("label", default: "").trim() != "" or blk.at("content", default: "").trim() != ""
+  } else if blk.type == "kv" {
+    blk.at("items", default: ()).any(it => it.at("key", default: "").trim() != "" or it.at("value", default: "").trim() != "")
+  } else if blk.type == "barcode" {
+    let resolved = blk.at("resolved", default: none)
+    resolved != none and resolved.mode != "none"
+  } else if blk.type == "qrcode" {
+    let resolved = blk.at("resolved", default: none)
+    resolved != none and resolved.mode != "empty"
   } else {
     true
   }
@@ -632,6 +875,14 @@
     render-datetime-block(blk)
   } else if blk.type == "image" {
     render-image-block(blk)
+  } else if blk.type == "callout" {
+    render-callout-block(blk)
+  } else if blk.type == "kv" {
+    render-kv-block(blk)
+  } else if blk.type == "barcode" {
+    render-barcode-block(blk)
+  } else if blk.type == "qrcode" {
+    render-qrcode-block(blk)
   } else {
     render-unknown-block(blk)
   }

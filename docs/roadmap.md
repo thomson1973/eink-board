@@ -36,7 +36,7 @@
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
 | **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 已發行 | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
 | **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 已發行 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
-| **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 進行中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
+| **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 開發完成（待發行） | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼／QR Code 積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
 | **Backlog** | 遠期評估項目 | 暫緩／視需求 | 自由版型 Preset、模板轉換、Google Drive OAuth 直連（Tier 3） |
 
@@ -180,7 +180,8 @@
     - 若某張圖片積木引用的資產已遭刪除，Typst 優雅顯示「圖片已移除」極簡虛線佔位框，不中斷整張卡片渲染。
 - **驗收條件**：多圖同時渲染、資產刪除引用警示與快取命中皆有自動化測試驗證；舊版 DB 無損升級。
 
-### `M4-2`：圖片積木與進階排版元件
+### `M4-2`：圖片積木與進階排版元件（已完成）
+- **狀態**：已完成（新增零外部依賴 ISO/IEC 18004 像素對齊向量 QR Code 引擎 `shared/qrcode.ts`、擴充 `freeform` 10 類積木型別與寬鬆 Zod schema、`computeFreeformContentWidthPt()` 共用內容寬度計算、`brew-spec` 起始範本、`barcode.typ` 對齊擴充與 `freeform.typ` 實作 `callout`／`kv`／`barcode`／`qrcode` 渲染、`FreeformEditor.tsx` 整合 `AssetPickerPanel` 圖片積木與 4 款進階積木表單＋`onUploadAsset` 獨立上傳通道、`server/transfer/human-export.ts` 多圖相對路徑 Markdown `.zip` 與離線 HTML base64／內嵌向量 SVG 匯出、`test/qrcode.test.ts` 與 `test/freeform-advanced.test.ts` 連同既有 15 個測試套件共 101 項測試全數通過）。
 - **目標**：讓自由版型支援圖文混排與更多活版實用元件。
 - **工作範圍**：
   - **`image` 積木**：重用 `AssetPickerPanel` 挑選／上傳圖片；可選寬度比例（`40% / 60% / 80% / 100%`）、長寬比（`1:1 / 4:3 / 16:9 / 3:4`）、水平對齊、Atkinson 1-bit / 16 階灰階、裁切焦點、對比度與白底吸白開關。

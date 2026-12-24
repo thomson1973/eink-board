@@ -5,6 +5,7 @@
 
 #let render-barcode(
   spec,
+  alignment: center,
   mono-fonts: ("JetBrains Mono", "Noto Sans TC"),
   sans-fonts: ("Noto Sans TC", "PingFang TC"),
   ink-black: rgb("#000000"),
@@ -14,7 +15,7 @@
   if spec.mode == "none" {
     none
   } else if spec.mode == "decorative" {
-    align(center)[
+    align(alignment)[
       #block(above: 0pt, below: 0pt)[
         #stack(
           dir: ltr,
@@ -29,7 +30,7 @@
       ]
     ]
   } else if spec.mode == "scannable" {
-    align(center)[
+    align(alignment)[
       #block(above: 0pt, below: 0pt)[
         #box(
           fill: white,
@@ -67,7 +68,7 @@
     ]
   } else {
     // invalid：明確顯示格式提示框，絕不靜默退回假條碼誤導使用者
-    align(center)[
+    align(alignment)[
       #block(above: 0pt, below: 0pt, width: 100%)[
         #box(
           width: 100%,
@@ -75,11 +76,11 @@
           stroke: (paint: ink-muted, thickness: 0.65pt, dash: "dashed"),
           inset: (x: 8pt, y: 4.5pt),
         )[
-          #text(font: mono-fonts, size: 5.8pt, weight: "bold", tracking: 0.08em, fill: ink-black)[
+          #text(font: mono-fonts, size: 6.0pt, weight: "bold", tracking: 0.08em, fill: ink-black)[
             #spec.typeLabel · 格式未完成
           ]\
           #v(1.5pt)
-          #text(font: sans-fonts, size: 5.8pt, fill: ink-secondary)[
+          #text(font: sans-fonts, size: 6.0pt, fill: ink-secondary)[
             #spec.errorMessage
           ]
         ]

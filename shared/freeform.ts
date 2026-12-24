@@ -7,16 +7,22 @@ import {
   WEEKDAYS_ZH,
 } from './date-format.js';
 import type {
+  DeviceSpec,
   FreeformBarConfig,
+  FreeformBarcodeBlock,
   FreeformBlock,
+  FreeformCalloutBlock,
   FreeformCardData,
   FreeformDateTimeBlock,
   FreeformDateTimeDisplay,
   FreeformDividerBlock,
+  FreeformImageBlock,
   FreeformKnownBlock,
   FreeformKnownBlockType,
+  FreeformKvBlock,
   FreeformListBlock,
   FreeformPageConfig,
+  FreeformQrCodeBlock,
   FreeformSpacerBlock,
   FreeformTextBlock,
 } from './types.js';
@@ -27,7 +33,27 @@ export const KNOWN_FREEFORM_BLOCK_TYPES = new Set<FreeformKnownBlockType>([
   'spacer',
   'list',
   'datetime',
+  'image',
+  'callout',
+  'kv',
+  'barcode',
+  'qrcode',
 ]);
+
+export function computeFreeformContentWidthPt(
+  device: Pick<DeviceSpec, 'width' | 'ppi'>,
+  page: Pick<FreeformPageConfig, 'frame' | 'margin'>,
+): number {
+  const layoutScale = Math.max(0.85, device.width / device.ppi / (1072 / 300));
+  const pageWidthPt = (device.width / device.ppi) * 72;
+  const baseMarginPt =
+    page.margin === 'compact'
+      ? (page.frame === 'none' ? 14 : 19) * layoutScale
+      : page.margin === 'generous'
+        ? 34 * layoutScale
+        : 24 * layoutScale;
+  return Math.max(72, pageWidthPt - baseMarginPt * 2);
+}
 
 export function isKnownFreeformBlock(block: FreeformBlock): block is FreeformKnownBlock {
   return KNOWN_FREEFORM_BLOCK_TYPES.has(block.type as FreeformKnownBlockType);
@@ -131,6 +157,71 @@ export function createFreeformBlock(
       };
       return block;
     }
+    case 'image': {
+      const block: FreeformImageBlock = {
+        id,
+        type: 'image',
+        assetId: null,
+        widthPct: 80,
+        aspect: '4:3',
+        align: 'center',
+        imageStyle: 'atkinson',
+        cropPosition: 'attention',
+        contrast: 1.06,
+        whiteClipEnabled: false,
+        whiteClip: 248,
+        dotScale: 1,
+        normalize: false,
+        caption: '',
+      };
+      return block;
+    }
+    case 'callout': {
+      const block: FreeformCalloutBlock = {
+        id,
+        type: 'callout',
+        label: 'NOTE',
+        content: '',
+        font: 'serif',
+        size: 'md',
+        align: 'left',
+      };
+      return block;
+    }
+    case 'kv': {
+      const block: FreeformKvBlock = {
+        id,
+        type: 'kv',
+        style: 'ruled',
+        font: 'sans',
+        size: 'md',
+        items: [{ key: '', value: '' }],
+      };
+      return block;
+    }
+    case 'barcode': {
+      const block: FreeformBarcodeBlock = {
+        id,
+        type: 'barcode',
+        barcodeType: 'decorative',
+        value: '',
+        caption: '',
+        align: 'center',
+      };
+      return block;
+    }
+    case 'qrcode': {
+      const block: FreeformQrCodeBlock = {
+        id,
+        type: 'qrcode',
+        content: '',
+        caption: '',
+        size: 'md',
+        ecLevel: 'M',
+        align: 'center',
+      };
+      return block;
+    }
   }
 }
 
@@ -224,7 +315,7 @@ export function formatFreeformDateTime(
   };
 }
 
-export type FreeformPresetId = 'blank' | 'motto' | 'daily-checklist';
+export type FreeformPresetId = 'blank' | 'motto' | 'daily-checklist' | 'brew-spec';
 
 export interface FreeformStarterPreset {
   id: FreeformPresetId;
@@ -395,6 +486,89 @@ export function createFreeformPresetData(
           },
         ],
       };
+
+    case 'brew-spec':
+      return {
+        schemaVersion: 1,
+        page: createDefaultFreeformPage({
+          frame: 'double',
+          margin: 'normal',
+          verticalAlign: 'top',
+          header: {
+            enabled: true,
+            left: 'POUR-OVER SPEC',
+            center: '',
+            right: 'V60 · 02',
+            divider: true,
+          },
+          footer: {
+            enabled: true,
+            left: 'SLOW COFFEE BAR',
+            center: '',
+            right: today.dotDate,
+            divider: true,
+          },
+        }),
+        blocks: [
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '衣索比亞 古吉日曬',
+            font: 'serif',
+            weight: 'bold',
+            size: 'lg',
+            tone: 'black',
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: 'Ethiopia Guji Natural · Light Roast',
+            font: 'latin-serif',
+            weight: 'regular',
+            italic: true,
+            size: 'sm',
+            tone: 'secondary',
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('divider'),
+            type: 'divider',
+            style: 'solid',
+            widthPct: 100,
+            align: 'left',
+          },
+          {
+            id: generateFreeformBlockId('kv'),
+            type: 'kv',
+            style: 'ruled',
+            font: 'sans',
+            size: 'md',
+            items: [
+              { key: '粉量 / 水量', value: '15g / 240ml (1:16)' },
+              { key: '水溫', value: '91°C' },
+              { key: '研磨度', value: '中細研磨（C40 24 格）' },
+              { key: '悶蒸', value: '45ml · 0:00 – 0:35' },
+              { key: '總萃取時間', value: '2:15 – 2:30' },
+            ],
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 8,
+          },
+          {
+            id: generateFreeformBlockId('callout'),
+            type: 'callout',
+            label: 'TASTING NOTE',
+            content: '溫熱時帶白桃與茉莉花香，降溫後轉為溫潤莓果甜感；收尾乾淨不澀。',
+            font: 'serif',
+            size: 'sm',
+            align: 'left',
+          },
+        ],
+      };
   }
 }
 
@@ -416,5 +590,11 @@ export const FREEFORM_STARTER_PRESETS: FreeformStarterPreset[] = [
     name: '極簡每日清單',
     description: '日曆大字日期＋勾選清單＋彈性底部備忘',
     createData: (now) => createFreeformPresetData('daily-checklist', now),
+  },
+  {
+    id: 'brew-spec',
+    name: '手沖參數表',
+    description: '雙細框＋左右鍵值參數表＋左直線風味備忘框',
+    createData: (now) => createFreeformPresetData('brew-spec', now),
   },
 ];

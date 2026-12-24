@@ -3,20 +3,24 @@ import { z } from 'zod';
 import { buildBarcodeRenderSpec } from '../../shared/barcode.js';
 import { getDateParts } from '../../shared/date-format.js';
 import {
+  computeFreeformContentWidthPt,
   createDefaultFreeformBar,
   createFreeformPresetData,
   formatFreeformDateTime,
 } from '../../shared/freeform.js';
+import { buildQrCodeRenderSpec } from '../../shared/qrcode.js';
 import {
   BARCODE_TYPES,
   type BarcodeType,
   type DeviceSpec,
+  type FreeformBarcodeBlock,
   type FreeformBlock,
   type FreeformCardData,
   type FreeformDateTimeBlock,
   type FreeformImageAspect,
   type FreeformImageBlock,
   type FreeformImageWidth,
+  type FreeformQrCodeBlock,
   type ImageCropPosition,
   type ImageDitherStyle,
   type TemplateId,
@@ -338,6 +342,59 @@ const freeformImageBlockSchema = z.object({
   caption: z.string().catch(''),
 });
 
+const freeformCalloutBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('callout'),
+  label: z.string().catch(''),
+  content: z.string().catch(''),
+  font: z.enum(['serif', 'sans']).catch('serif'),
+  size: z.enum(['sm', 'md', 'lg']).catch('md'),
+  align: freeformAlignSchema,
+});
+
+const freeformKvItemSchema = z.preprocess(
+  objectOrEmpty,
+  z.object({
+    key: z.string().catch(''),
+    value: z.string().catch(''),
+  }),
+);
+
+const freeformKvBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('kv'),
+  style: z.enum(['ruled', 'dotted', 'plain']).catch('ruled'),
+  font: z.enum(['serif', 'sans', 'mono']).catch('sans'),
+  size: z.enum(['sm', 'md', 'lg']).catch('md'),
+  items: z
+    .array(z.unknown())
+    .catch([])
+    .transform((arr) =>
+      arr
+        .filter((item) => item !== null && item !== undefined)
+        .map((item) => freeformKvItemSchema.parse(item)),
+    ),
+});
+
+const freeformBarcodeBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('barcode'),
+  barcodeType: z.enum(BARCODE_TYPES).catch('decorative'),
+  value: z.string().catch(''),
+  caption: z.string().catch(''),
+  align: z.enum(['left', 'center', 'right']).catch('center'),
+});
+
+const freeformQrCodeBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('qrcode'),
+  content: z.string().catch(''),
+  caption: z.string().catch(''),
+  size: z.enum(['sm', 'md', 'lg']).catch('md'),
+  ecLevel: z.enum(['L', 'M', 'Q']).catch('M'),
+  align: z.enum(['left', 'center', 'right']).catch('center'),
+});
+
 const FREEFORM_IMAGE_ASPECT_RATIO: Record<FreeformImageAspect, number> = {
   '1:1': 1,
   '4:3': 3 / 4,
@@ -351,15 +408,7 @@ function computeFreeformImageSlotPx(
   widthPct: FreeformImageWidth,
   aspect: FreeformImageAspect,
 ): { widthPx: number; heightPx: number } {
-  const layoutScale = Math.max(0.85, device.width / device.ppi / (1072 / 300));
-  const pageWidthPt = (device.width / device.ppi) * 72;
-  const baseMarginPt =
-    page.margin === 'compact'
-      ? (page.frame === 'none' ? 14 : 19) * layoutScale
-      : page.margin === 'generous'
-        ? 34 * layoutScale
-        : 24 * layoutScale;
-  const contentWidthPt = Math.max(72, pageWidthPt - baseMarginPt * 2);
+  const contentWidthPt = computeFreeformContentWidthPt(device, page);
   const slotWidthPt = contentWidthPt * (widthPct / 100);
   const widthPx = Math.max(64, Math.round((slotWidthPt / 72) * device.ppi));
   const ratio = FREEFORM_IMAGE_ASPECT_RATIO[aspect] ?? 3 / 4;
@@ -389,6 +438,14 @@ function parseFreeformBlock(raw: unknown, index: number): FreeformBlock | null {
       return freeformDateTimeBlockSchema.parse(candidate);
     case 'image':
       return freeformImageBlockSchema.parse(candidate);
+    case 'callout':
+      return freeformCalloutBlockSchema.parse(candidate);
+    case 'kv':
+      return freeformKvBlockSchema.parse(candidate);
+    case 'barcode':
+      return freeformBarcodeBlockSchema.parse(candidate);
+    case 'qrcode':
+      return freeformQrCodeBlockSchema.parse(candidate);
     default:
       // 保留未知積木原始欄位以實現跨版本向後相容與安全降級
       return candidate;
@@ -876,7 +933,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
       englishName: 'Freeform Studio',
       metaphor: '活版積木畫布',
       description:
-        '自由堆疊文字、分隔線、留白、清單與日期時間積木，搭配活版框線、垂直對齊與頁首頁尾打造個人專屬卡片。',
+        '自由堆疊文字、圖片、引文框、鍵值列、條碼、QR Code、分隔線、留白、清單與日期時間積木，搭配活版框線、垂直對齊與頁首頁尾打造個人專屬卡片。',
       recommendedKind: 'library',
       readingDistance: '30cm',
       hasImage: false,
@@ -985,6 +1042,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
     },
     buildTypstInput(device, parsedData, _primarySlot, resolvedSlots) {
       const typed = parsedData as unknown as FreeformCardData;
+      const contentWidthPt = computeFreeformContentWidthPt(device, typed.page);
       const slotsById = new Map((resolvedSlots ?? []).map((slot) => [slot.slotId, slot]));
       let imgIdx = 0;
 
@@ -1015,6 +1073,31 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
               widthPx: slot?.widthPx ?? fallbackSize.widthPx,
               heightPx: slot?.heightPx ?? fallbackSize.heightPx,
             },
+          };
+        }
+        if (blk.type === 'barcode') {
+          const bc = blk as FreeformBarcodeBlock;
+          return {
+            ...bc,
+            resolved: buildBarcodeRenderSpec({
+              type: bc.barcodeType,
+              value: bc.value,
+              device,
+              maxWidthPt: contentWidthPt,
+            }),
+          };
+        }
+        if (blk.type === 'qrcode') {
+          const qr = blk as FreeformQrCodeBlock;
+          return {
+            ...qr,
+            resolved: buildQrCodeRenderSpec({
+              content: qr.content,
+              size: qr.size,
+              ecLevel: qr.ecLevel,
+              device,
+              maxWidthPt: contentWidthPt,
+            }),
           };
         }
         return blk;

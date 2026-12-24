@@ -33,6 +33,13 @@ export type FreeformDateTimeDisplay =
   | 'datetime';
 export type FreeformImageWidth = 40 | 60 | 80 | 100;
 export type FreeformImageAspect = '1:1' | '4:3' | '16:9' | '3:4';
+export type FreeformCalloutFont = 'serif' | 'sans';
+export type FreeformCalloutSize = 'sm' | 'md' | 'lg';
+export type FreeformKvStyle = 'ruled' | 'dotted' | 'plain';
+export type FreeformKvFont = 'serif' | 'sans' | 'mono';
+export type FreeformKvSize = 'sm' | 'md' | 'lg';
+export type FreeformQrSize = 'sm' | 'md' | 'lg';
+export type FreeformQrEcLevel = 'L' | 'M' | 'Q';
 
 export interface FreeformBarConfig {
   enabled: boolean;
@@ -117,6 +124,49 @@ export interface FreeformImageBlock {
   caption?: string;
 }
 
+export interface FreeformCalloutBlock {
+  id: string;
+  type: 'callout';
+  label: string;
+  content: string;
+  font: FreeformCalloutFont;
+  size: FreeformCalloutSize;
+  align: FreeformAlign;
+}
+
+export interface FreeformKvItem {
+  key: string;
+  value: string;
+}
+
+export interface FreeformKvBlock {
+  id: string;
+  type: 'kv';
+  style: FreeformKvStyle;
+  font: FreeformKvFont;
+  size: FreeformKvSize;
+  items: FreeformKvItem[];
+}
+
+export interface FreeformBarcodeBlock {
+  id: string;
+  type: 'barcode';
+  barcodeType: BarcodeType;
+  value: string;
+  caption: string;
+  align: FreeformAlign;
+}
+
+export interface FreeformQrCodeBlock {
+  id: string;
+  type: 'qrcode';
+  content: string;
+  caption: string;
+  size: FreeformQrSize;
+  ecLevel: FreeformQrEcLevel;
+  align: FreeformAlign;
+}
+
 export interface FreeformUnknownBlock {
   id: string;
   type: string;
@@ -128,11 +178,16 @@ export type FreeformKnownBlock =
   | FreeformDividerBlock
   | FreeformSpacerBlock
   | FreeformListBlock
-  | FreeformDateTimeBlock;
+  | FreeformDateTimeBlock
+  | FreeformImageBlock
+  | FreeformCalloutBlock
+  | FreeformKvBlock
+  | FreeformBarcodeBlock
+  | FreeformQrCodeBlock;
 
 export type FreeformKnownBlockType = FreeformKnownBlock['type'];
 
-export type FreeformBlock = FreeformKnownBlock | FreeformImageBlock | FreeformUnknownBlock;
+export type FreeformBlock = FreeformKnownBlock | FreeformUnknownBlock;
 
 export interface FreeformCardData {
   schemaVersion: number;

@@ -622,14 +622,22 @@ export function App() {
     }
   };
 
-  const handleUploadImage = async (file: File) => {
+  const handleUploadAsset = async (file: File): Promise<AssetRecord | null> => {
     try {
       const asset = await uploadAsset(file);
       setAssets((prev) => [asset, ...prev.filter((a) => a.id !== asset.id)]);
-      handleChangeCard({ assetId: asset.id });
       showToast('ok', `已載入圖片「${asset.filename}」`);
+      return asset;
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '上傳失敗');
+      return null;
+    }
+  };
+
+  const handleUploadImage = async (file: File) => {
+    const asset = await handleUploadAsset(file);
+    if (asset) {
+      handleChangeCard({ assetId: asset.id });
     }
   };
 
@@ -1003,6 +1011,7 @@ export function App() {
               previewDevice={devices.find((d) => d.id === selectedDeviceId) ?? devices[0]}
               onChangeCard={handleChangeCard}
               onUploadImage={handleUploadImage}
+              onUploadAsset={handleUploadAsset}
               onDeleteAsset={handleDeleteAsset}
             />
           ) : (
