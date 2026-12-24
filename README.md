@@ -34,7 +34,7 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 ## 核心特色
 
 - **零外部 CLI 依賴**：內建 Typst 編譯引擎（`@myriaddreamin/typst-ts-node-compiler`）、SVG 光柵化（`@resvg/resvg-js`）與 Sharp 影像處理，不需額外安裝 `typst` 或 headless 瀏覽器。
-- **活版印刷質感與即時預覽**：支援 1-bit Atkinson 抖動點陣與 16 階灰階渲染、單頁溢位紅線警示、以及擬真 Kobo Carta 機框預覽。
+- **活版印刷質感與即時預覽**：支援 1-bit Atkinson 抖動點陣與 16 階灰階渲染（含單圖抖動 LRU 快取）、實掃像素對齊條碼（台灣手機載具 Code 39／Code 128）與零依賴向量 QR Code、單頁溢位紅線警示，以及擬真 Kobo Carta 機框預覽。
 - **印刷台 × 書摘庫雙工作區**：
   - **印刷台（Studio）**：分為「卡片庫 Library」（依模板類別手風琴分組，並支援「常用釘選」置頂）與「輪播組 Deck」，支援單卡部署或多卡隨機輪播。
   - **書摘庫（Reading Notes Vault）**：直接讀取已連接 Kobo 的劃線與筆記，星號標記、補充註解後，一鍵批次轉製為活版書摘卡。
@@ -60,11 +60,19 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 | :--- | :--- | :--- | :--- |
 | `recipe-kitchen` | 廚房高對比食譜卡 (`Kitchen Recipe Card`) | 料理書索引卡 | 50cm 流理台遠距掃讀、雙欄食材與步驟時間標記 |
 | `focus-card` | 書桌專注工作卡 (`Analog Focus Card`) | 極簡文具日頁 | 大字襯線日曆搭配 3–4 件今日焦點任務 |
-| `market-receipt` | 熱感紙採買便條 (`Thermal Market Receipt`) | 獨立選物店收據 | 等寬字體、分區勾選框與向量條碼採買清單 |
+| `market-receipt` | 熱感紙採買便條 (`Thermal Market Receipt`) | 獨立選物店收據 | 等寬字體、分區勾選框與可實掃向量條碼（裝飾／手機載具 Code 39／通用 Code 128／隱藏） |
 | `gallery-poster` | 藝廊展覽攝影海報 (`Gallery Exhibition Poster`) | 美術館展卡海報 | 攝影作品裝裱版面，支援 Atkinson 點陣／16 階灰階切換 |
 | `botanical-poster` | 季節插畫金句海報 (`Botanical Quote Poster`) | 活版印刷歲時海報 | 白底水墨／植物插畫自動吸白融合，搭配節氣金句 |
 | `reading-excerpt` | 活版書摘筆記卡 (`Ex Libris Reading Excerpt`) | 精裝書扉頁書摘 | 純文字大留白排版，支援從 Kobo 書摘庫直接轉卡 |
-| `freeform` | 自由版型畫布 (`Freeform Canvas`) | 活版積木工坊 | 拖曳堆疊文字、分隔線、固定／彈性留白、清單與日期時間積木，自訂頁面框線、邊距、對齊與頁首頁尾（內建 3 組起始範本） |
+| `freeform` | 自由版型工作台 (`Freeform Studio`) | 活版積木工坊 | 拖曳堆疊 10 類積木（文字、多圖、左直線引文框、鍵值列、清單、日期時間、實掃條碼、QR Code、分隔線、固定／彈性留白），自訂頁面框線、邊距、對齊與頁首頁尾（內建 4 組起始範本） |
+
+### 自由版型印刷台介面
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/thomson1973/eink-board/main/docs/screenshots/studio-freeform.png" alt="eink-board 自由版型印刷台介面：左側卡片庫、中央積木編輯器與右側 Kobo Clara 2E 擬真即時預覽" width="100%" />
+  <br />
+  <sub>Web 印刷台實機畫面：左側卡片庫手風琴分組與常用釘選、中央 10 類自由版型積木編輯器（含多圖 1-bit／16 階灰階抖動控制），右側即時渲染 Kobo Clara 2E 300 PPI 擬真預覽（圖文混排＋點線鍵值參數表＋引文框＋像素對齊 QR Code）。</sub>
+</p>
 
 ## 快速開始
 
@@ -154,7 +162,7 @@ npm run build      # 建置 dist/server 與 dist/web
 
 詳細規格與憑證資訊見 [`assets/README.md`](assets/README.md)。
 
-此外，本頁頂部情境主圖（`docs/screenshots/hero-botanical.jpg`）之桌面光影與無品牌極簡電子紙閱讀器背景為 AI 生成之示意場景，螢幕內顯示之茶花海報與下方六款模板總覽（`docs/screenshots/showcase-templates.png`）皆為 `eink-board` 引擎 100% 實際渲染輸出。
+此外，本頁頂部情境主圖（`docs/screenshots/hero-botanical.jpg`）之桌面光影與無品牌極簡電子紙閱讀器背景為 AI 生成之示意場景，螢幕內顯示之茶花海報、六款模板總覽（`docs/screenshots/showcase-templates.png`）與自由版型印刷台介面（`docs/screenshots/studio-freeform.png`）皆為 `eink-board` 引擎與 Web 印刷台 100% 實際輸出。
 
 ### 策展開源字型包（SIL OFL 1.1）
 

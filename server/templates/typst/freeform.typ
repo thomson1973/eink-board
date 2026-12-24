@@ -532,12 +532,13 @@
   block(width: 100%, below: 0pt)[
     #align(ha)[
       #if status == "ready" and resolved.at("imagePath", default: none) != none [
-        #block(width: w-in, below: 0pt)[
-          #image(resolved.imagePath, width: w-in, height: h-in, fit: "cover")
+        #block(width: w-in, above: 0pt, below: 0pt)[
+          #block(above: 0pt, below: 0pt)[#image(resolved.imagePath, width: w-in, height: h-in, fit: "cover")]
           #if caption != "" [
-            #v(3.5pt * s)
-            #align(ha)[
-              #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
+            #block(above: 3.5pt * s, below: 0pt, width: 100%)[
+              #align(ha)[
+                #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
+              ]
             ]
           ]
         ]
@@ -583,24 +584,28 @@
 
   block(
     width: 100%,
+    above: 0pt,
     below: 0pt,
     stroke: (left: 1.8pt * sw + ink-black),
     inset: (left: 9pt * s, top: 2.5pt * s, bottom: 2.5pt * s, right: 2pt * s),
   )[
     #align(ha)[
       #if lbl != "" [
-        #text(
-          font: mono-fonts,
-          size: 6.0pt * ts,
-          weight: "bold",
-          tracking: 0.12em,
-          fill: ink-secondary,
-        )[#lbl]
-        #if content != "" [#v(2.5pt * s)]
+        #block(above: 0pt, below: if content != "" { 3pt * s } else { 0pt })[
+          #text(
+            font: mono-fonts,
+            size: 6.0pt * ts,
+            weight: "bold",
+            tracking: 0.12em,
+            fill: ink-secondary,
+          )[#lbl]
+        ]
       ]
       #if content != "" [
-        #par(leading: 0.66em, spacing: 0.45em, justify: false)[
-          #text(font: font-fam, size: sz, fill: ink-strong)[#content]
+        #block(above: 0pt, below: 0pt)[
+          #par(leading: 0.66em, spacing: 0.45em, justify: false)[
+            #text(font: font-fam, size: sz, fill: ink-strong)[#content]
+          ]
         ]
       ]
     ]
@@ -703,18 +708,19 @@
   let ha = to-h-align(blk.at("align", default: "center"))
   let caption = blk.at("caption", default: "").trim()
 
-  block(width: 100%, below: 0pt)[
+  block(width: 100%, above: 0pt, below: 0pt)[
     #if caption != "" [
-      #align(ha)[
-        #text(
-          font: mono-fonts,
-          size: 6.0pt * ts,
-          weight: "bold",
-          tracking: 0.1em,
-          fill: ink-secondary,
-        )[#caption]
+      #block(above: 0pt, below: 3pt * s, width: 100%)[
+        #align(ha)[
+          #text(
+            font: mono-fonts,
+            size: 6.0pt * ts,
+            weight: "bold",
+            tracking: 0.1em,
+            fill: ink-secondary,
+          )[#caption]
+        ]
       ]
-      #v(2.5pt * s)
     ]
     #render-barcode(
       spec,
@@ -740,7 +746,7 @@
   block(width: 100%, below: 0pt)[
     #if spec.mode == "scannable" [
       #align(ha)[
-        #block(width: spec.boxSizePt * 1pt, below: 0pt)[
+        #block(above: 0pt, below: 0pt)[
           #box(
             fill: white,
             inset: spec.quietPt * 1pt,
@@ -765,11 +771,10 @@
               ]
             ]
           ]
-          #if caption != "" [
-            #v(3pt * s)
-            #align(center)[
-              #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
-            ]
+        ]
+        #if caption != "" [
+          #block(above: 3.5pt * s, below: 0pt)[
+            #text(font: serif-fonts, size: 6.4pt * ts, fill: ink-secondary)[#caption]
           ]
         ]
       ]
