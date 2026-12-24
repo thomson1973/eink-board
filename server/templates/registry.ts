@@ -180,6 +180,7 @@ const botanicalPosterSchema = z.object({
   date: z.string().default(''),
   quote: z.string().default(''),
   quoteEn: z.string().default(''),
+  quoteFont: z.enum(['serif-bold', 'handwriting']).catch('serif-bold').default('serif-bold'),
   author: z.string().default(''),
   colophon: z.string().default(''),
   imageStyle: z.enum(['atkinson', 'grayscale-16']).default('atkinson'),
@@ -201,7 +202,10 @@ const readingExcerptSchema = z.object({
   date: z.string().default(''),
   align: z.enum(['left', 'center']).default('left'),
   frameStyle: z.enum(['corners', 'notched', 'minimal']).default('corners'),
-  quoteFont: z.enum(['serif-bold', 'sans-medium', 'serif-regular']).default('serif-bold'),
+  quoteFont: z
+    .enum(['serif-bold', 'sans-medium', 'serif-regular', 'handwriting'])
+    .catch('serif-bold')
+    .default('serif-bold'),
   fontSize: z.enum(['auto', 'large', 'medium', 'compact']).default('auto'),
 });
 
@@ -222,6 +226,7 @@ const freeformBarSchema = z.preprocess(
 const freeformPageSchema = z.preprocess(
   objectOrEmpty,
   z.object({
+    theme: z.enum(['light', 'dark']).catch('light'),
     frame: z.enum(['none', 'thin', 'double', 'corners', 'notched']).catch('none'),
     margin: z.enum(['compact', 'normal', 'generous']).catch('normal'),
     verticalAlign: z.enum(['top', 'middle', 'bottom']).catch('top'),
@@ -236,7 +241,7 @@ const freeformTextBlockSchema = z.object({
   id: z.string(),
   type: z.literal('text'),
   content: z.string().catch(''),
-  font: z.enum(['serif', 'sans', 'mono', 'latin-serif']).catch('serif'),
+  font: z.enum(['serif', 'sans', 'mono', 'latin-serif', 'handwriting']).catch('serif'),
   weight: z.enum(['regular', 'medium', 'bold']).catch('regular'),
   italic: z.boolean().catch(false),
   size: z.enum(['xs', 'sm', 'md', 'lg', 'xl', '2xl']).catch('md'),
@@ -347,7 +352,7 @@ const freeformCalloutBlockSchema = z.object({
   type: z.literal('callout'),
   label: z.string().catch(''),
   content: z.string().catch(''),
-  font: z.enum(['serif', 'sans']).catch('serif'),
+  font: z.enum(['serif', 'sans', 'handwriting']).catch('serif'),
   size: z.enum(['sm', 'md', 'lg']).catch('md'),
   align: freeformAlignSchema,
 });
@@ -798,6 +803,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
       date: getTodayParts().dotDate,
       quote: '',
       quoteEn: '',
+      quoteFont: 'serif-bold',
       author: '',
       colophon: '',
       imageStyle: 'atkinson',
@@ -824,6 +830,7 @@ export const TEMPLATE_PLUGINS: Record<TemplateId, TemplatePlugin> = {
         date: '2026.12.22',
         quote: '冬日愈短，愈要把光留在\n手邊的器物與一盞溫茶裡。',
         quoteEn: 'When winter days grow brief, keep warmth in quiet rituals.',
+        quoteFont: 'serif-bold',
         author: '歲時記・茶花圖譜',
         colophon: 'EINK PRESS · BOTANICAL',
         imageStyle: 'atkinson',

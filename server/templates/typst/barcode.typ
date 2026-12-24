@@ -11,6 +11,7 @@
   ink-black: rgb("#000000"),
   ink-secondary: rgb("#555555"),
   ink-muted: rgb("#888888"),
+  bar-ink: rgb("#000000"),
 ) = {
   if spec.mode == "none" {
     none
@@ -52,7 +53,7 @@
                 rect(
                   width: bar.w * spec.unitPt * 1pt,
                   height: spec.heightPt * 1pt,
-                  fill: ink-black,
+                  fill: bar-ink,
                   stroke: none,
                 ),
               )
@@ -76,11 +77,11 @@
           stroke: (paint: ink-muted, thickness: 0.65pt, dash: "dashed"),
           inset: (x: 8pt, y: 4.5pt),
         )[
-          #text(font: mono-fonts, size: 6.0pt, weight: "bold", tracking: 0.08em, fill: ink-black)[
+          #text(font: mono-fonts, size: 6.0pt, weight: "bold", tracking: 0.08em, fill: bar-ink)[
             #spec.typeLabel · 格式未完成
           ]\
           #v(1.5pt)
-          #text(font: sans-fonts, size: 6.0pt, fill: ink-secondary)[
+          #text(font: sans-fonts, size: 6.0pt, fill: luma(80))[
             #spec.errorMessage
           ]
         ]

@@ -116,7 +116,7 @@ export function TopBar({
             title={
               fontsInstalled
                 ? `已啟用策展開源字型包（${fontStatus.fontsDir}）`
-                : '點擊下載開源字型包（Noto Serif/Sans TC + EB Garamond + IBM Plex Mono）'
+                : '點擊下載開源字型包（Noto Serif/Sans TC + EB Garamond + IBM Plex Mono + 辰宇落雁體 2.0）'
             }
             className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
               fontsInstalled

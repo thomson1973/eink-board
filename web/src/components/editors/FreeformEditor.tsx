@@ -83,12 +83,18 @@ import {
   type FreeformTextSize,
   type FreeformTextTone,
   type FreeformTextWeight,
+  type FreeformTheme,
   type FreeformVerticalAlign,
 } from '../../../../shared/types';
 import { DateFieldControl } from '../DateTimePicker';
 import { SortableItem, useSortableList } from '../SortableList';
 import { AssetPickerPanel } from './AssetPickerPanel';
 import { inputBaseCls, inputCls, labelCls, type TemplateEditorProps } from './editor-styles';
+
+const THEME_OPTIONS: Array<{ id: FreeformTheme; label: string; title: string }> = [
+  { id: 'light', label: '白紙黑墨', title: '標準電子紙白底，適合多數版面與較多資訊' },
+  { id: 'dark', label: '深墨反白', title: '深炭黑底白字，適合少量元素（如短標語與飾線）' },
+];
 
 const FRAME_OPTIONS: Array<{ id: FreeformFrame; label: string }> = [
   { id: 'none', label: '無框' },
@@ -118,6 +124,11 @@ const TEXT_FONT_OPTIONS: Array<{ id: FreeformTextFont; label: string; title?: st
     id: 'latin-serif',
     label: '西文襯線',
     title: 'EB Garamond（搭配斜體即為食譜／海報英文副標字體）',
+  },
+  {
+    id: 'handwriting',
+    label: '手寫',
+    title: '辰宇落雁體 2.0（文青手寫體，建議用於短標語或精簡金句）',
   },
 ];
 
@@ -202,6 +213,7 @@ const IMAGE_ASPECT_OPTIONS: Array<{ id: FreeformImageAspect; label: string }> = 
 const CALLOUT_FONT_OPTIONS: Array<{ id: FreeformCalloutFont; label: string }> = [
   { id: 'serif', label: '明體' },
   { id: 'sans', label: '黑體' },
+  { id: 'handwriting', label: '手寫' },
 ];
 
 const CALLOUT_SIZE_OPTIONS: Array<{ id: FreeformCalloutSize; label: string }> = [
@@ -262,6 +274,7 @@ function normalizePage(raw: unknown): FreeformPageConfig {
   if (!raw || typeof raw !== 'object') return defaults;
   const p = raw as Partial<FreeformPageConfig>;
   return {
+    theme: p.theme ?? defaults.theme,
     frame: p.frame ?? defaults.frame,
     margin: p.margin ?? defaults.margin,
     verticalAlign: p.verticalAlign ?? defaults.verticalAlign,
@@ -664,6 +677,8 @@ export function FreeformEditor({
     }
   };
 
+  const themeMode: FreeformTheme = page.theme === 'dark' ? 'dark' : 'light';
+  const themeLabel = THEME_OPTIONS.find((o) => o.id === themeMode)?.label ?? '白紙黑墨';
   const frameLabel = FRAME_OPTIONS.find((o) => o.id === page.frame)?.label ?? '無框';
   const marginLabel = MARGIN_OPTIONS.find((o) => o.id === page.margin)?.label ?? '標準';
   const valignLabel = VALIGN_OPTIONS.find((o) => o.id === page.verticalAlign)?.label ?? '靠上';
@@ -733,15 +748,42 @@ export function FreeformEditor({
               <ChevronRight className="h-3.5 w-3.5 text-[#6B665E]" />
             )}
             <SlidersHorizontal className="h-3.5 w-3.5 text-[#5E5952]" />
-            <span>頁面設定（框線、邊距、對齊與頁首頁尾）</span>
+            <span>頁面設定（紙面、框線、邊距、對齊與頁首頁尾）</span>
           </span>
           <span className="font-mono-tech text-[10px] text-[#8A847A]">
-            {frameLabel} · {marginLabel} · {valignLabel}
+            {themeLabel} · {frameLabel} · {marginLabel} · {valignLabel}
           </span>
         </button>
 
         {pageSettingsOpen && (
           <div className="space-y-4 border-t border-[#EFECE4] p-4">
+            {/* 紙面風格 */}
+            <div>
+              <label className={labelCls}>紙面風格</label>
+              <div className="grid grid-cols-2 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.title}
+                    onClick={() => updatePage({ theme: opt.id })}
+                    className={`cursor-pointer rounded py-1.5 text-center text-[11px] font-medium transition ${
+                      themeMode === opt.id
+                        ? 'bg-[#141414] text-white'
+                        : 'text-[#5E5952] hover:text-[#141414]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {themeMode === 'dark' && (
+                <p className="mt-1.5 text-[11px] text-[#6B665E]">
+                  深墨反白最適合少量元素（如大字手寫標語與極簡飾線）；實掃條碼與 QR Code 會自動保留白底靜音區。
+                </p>
+              )}
+            </div>
+
             {/* 框線 */}
             <div>
               <label className={labelCls}>頁面框線</label>
@@ -967,7 +1009,7 @@ export function FreeformEditor({
                                 <div className="grid gap-3 sm:grid-cols-2">
                                   <div>
                                     <label className={labelCls}>字體家族</label>
-                                    <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                    <div className="grid grid-cols-5 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
                                       {TEXT_FONT_OPTIONS.map((opt) => (
                                         <button
                                           key={opt.id}
@@ -977,7 +1019,12 @@ export function FreeformEditor({
                                             updateBlock(tb.id, () => ({
                                               ...tb,
                                               font: opt.id,
-                                              italic: opt.id === 'latin-serif' ? Boolean(tb.italic) : false,
+                                              weight:
+                                                opt.id === 'handwriting' ? 'regular' : tb.weight,
+                                              italic:
+                                                opt.id === 'latin-serif'
+                                                  ? Boolean(tb.italic)
+                                                  : false,
                                             }))
                                           }
                                           className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
@@ -997,10 +1044,16 @@ export function FreeformEditor({
                                     <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
                                       {TEXT_STYLE_OPTIONS.map((opt) => {
                                         const isItalicOpt = opt.id === 'italic';
+                                        const isHandwriting = tb.font === 'handwriting';
                                         const italicAvailable = tb.font === 'latin-serif';
-                                        const disabled = isItalicOpt && !italicAvailable;
-                                        const activeStyle =
-                                          italicAvailable && tb.italic ? 'italic' : tb.weight;
+                                        const disabled = isHandwriting
+                                          ? opt.id !== 'regular'
+                                          : isItalicOpt && !italicAvailable;
+                                        const activeStyle = isHandwriting
+                                          ? 'regular'
+                                          : italicAvailable && tb.italic
+                                            ? 'italic'
+                                            : tb.weight;
                                         const isActive = activeStyle === opt.id;
                                         return (
                                           <button
@@ -1008,11 +1061,15 @@ export function FreeformEditor({
                                             type="button"
                                             disabled={disabled}
                                             title={
-                                              isItalicOpt
-                                                ? italicAvailable
-                                                  ? 'EB Garamond Italic（英文副標斜體）'
-                                                  : '斜體僅適用於「西文襯線（EB Garamond）」'
-                                                : undefined
+                                              isHandwriting
+                                                ? opt.id === 'regular'
+                                                  ? '辰宇落雁體 2.0 單一自然手寫筆觸（已校準 0.15pt 圓頭微描邊）'
+                                                  : '手寫體僅提供單一自然筆觸'
+                                                : isItalicOpt
+                                                  ? italicAvailable
+                                                    ? 'EB Garamond Italic（英文副標斜體）'
+                                                    : '斜體僅適用於「西文襯線（EB Garamond）」'
+                                                  : undefined
                                             }
                                             onClick={() =>
                                               updateBlock(tb.id, () =>
@@ -1065,24 +1122,34 @@ export function FreeformEditor({
 
                                 <div className="grid gap-3 sm:grid-cols-2">
                                   <div>
-                                    <label className={labelCls}>墨色灰階（最淡 L120）</label>
+                                    <label className={labelCls}>
+                                      {themeMode === 'dark' ? '反白明度' : '墨色灰階（最淡 L120）'}
+                                    </label>
                                     <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
-                                      {TEXT_TONE_OPTIONS.map((opt) => (
-                                        <button
-                                          key={opt.id}
-                                          type="button"
-                                          onClick={() =>
-                                            updateBlock(tb.id, () => ({ ...tb, tone: opt.id }))
-                                          }
-                                          className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
-                                            tb.tone === opt.id
-                                              ? 'bg-[#141414] text-white'
-                                              : 'text-[#5E5952] hover:text-[#141414]'
-                                          }`}
-                                        >
-                                          {opt.label}
-                                        </button>
-                                      ))}
+                                      {TEXT_TONE_OPTIONS.map((opt) => {
+                                        const darkLabels: Record<FreeformTextTone, string> = {
+                                          black: '純白',
+                                          strong: '亮白',
+                                          secondary: '淺灰',
+                                          muted: '柔和灰',
+                                        };
+                                        return (
+                                          <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() =>
+                                              updateBlock(tb.id, () => ({ ...tb, tone: opt.id }))
+                                            }
+                                            className={`cursor-pointer rounded py-1 text-center text-[11px] font-medium transition ${
+                                              tb.tone === opt.id
+                                                ? 'bg-[#141414] text-white'
+                                                : 'text-[#5E5952] hover:text-[#141414]'
+                                            }`}
+                                          >
+                                            {themeMode === 'dark' ? darkLabels[opt.id] : opt.label}
+                                          </button>
+                                        );
+                                      })}
                                     </div>
                                   </div>
 
@@ -1633,7 +1700,7 @@ export function FreeformEditor({
                                 <div className="grid gap-3 sm:grid-cols-3">
                                   <div>
                                     <label className={labelCls}>字體家族</label>
-                                    <div className="grid grid-cols-2 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+                                    <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
                                       {CALLOUT_FONT_OPTIONS.map((opt) => (
                                         <button
                                           key={opt.id}

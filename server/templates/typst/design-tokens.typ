@@ -18,6 +18,15 @@
 #let latin-serif = ("EB Garamond", "Baskerville", "Georgia", "Noto Serif CJK TC", "Noto Serif TC", "Songti TC", "PMingLiU")
 #let sans-fonts = ("Noto Sans CJK TC", "Noto Sans TC", "PingFang TC", "Hiragino Sans GB", "Microsoft JhengHei", "STHeiti", "Avenir Next")
 #let mono-fonts = ("IBM Plex Mono", "Menlo", "Consolas", "Courier New", "Noto Sans CJK TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei")
+#let handwriting-fonts = ("ChenYuluoyan 2.0", "ChenYuluoyan 2.0 Thin", "辰宇落雁體 2.0", "辰宇落雁體 2.0 Thin", "Noto Serif CJK TC", "Noto Serif TC", "Kaiti TC", "STKaiti", "DFKai-SB", "Songti TC")
+
+// 辰宇落雁體 2.0（Thin 單字重）Kobo Clara 2E 300 PPI 實機校準：0.15pt 圓頭微描邊最自然，無尖刺破圖
+#let handwriting-stroke(paint, scale: 1.0) = (
+  paint: paint,
+  thickness: 0.15pt * scale,
+  join: "round",
+  cap: "round",
+)
 
 #let px-to-in(px, ppi) = (px / ppi) * 1in
 

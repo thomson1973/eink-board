@@ -17,6 +17,7 @@ export interface CuratedFontEntry {
  * - Noto Sans CJK TC（Regular / Medium / Bold）
  * - EB Garamond（Regular / Italic / Bold）
  * - IBM Plex Mono（Regular / Bold）
+ * - ChenYuluoyan 2.0（辰宇落雁體 2.0 Thin 手寫體）
  */
 export const CURATED_FONTS: CuratedFontEntry[] = [
   {
@@ -88,6 +89,13 @@ export const CURATED_FONTS: CuratedFontEntry[] = [
     weight: 'Bold',
     filename: 'IBMPlexMono-Bold.ttf',
     url: 'https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Bold.ttf',
+  },
+  {
+    id: 'chenyuluoyan-2-thin',
+    family: 'ChenYuluoyan 2.0',
+    weight: 'Thin',
+    filename: 'ChenYuluoyan-2.0-Thin.ttf',
+    url: 'https://raw.githubusercontent.com/Chenyu-otf/chenyuluoyan_thin/main/ChenYuluoyan-2.0-Thin.ttf',
   },
 ];
 

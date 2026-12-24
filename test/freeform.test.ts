@@ -490,7 +490,7 @@ describe('M3-2 Freeform Core Engine, Typst Rendering, Export & Editor', () => {
     assert.ok(html.includes('空白畫布'));
     assert.ok(html.includes('極簡座右銘'));
     assert.ok(html.includes('極簡每日清單'));
-    assert.ok(html.includes('頁面設定（框線、邊距、對齊與頁首頁尾）'));
+    assert.ok(html.includes('頁面設定（紙面、框線、邊距、對齊與頁首頁尾）'));
     assert.ok(html.includes('積木清單'));
     assert.ok(html.includes('未知積木'));
     assert.ok(html.includes('future-widget'));
@@ -550,5 +550,89 @@ describe('M3-2 Freeform Core Engine, Typst Rendering, Export & Editor', () => {
       }),
     );
     assert.ok(latinHtml.includes('EB Garamond Italic（英文副標斜體）'));
+
+    const darkHandwritingHtml = renderToStaticMarkup(
+      createElement(FreeformEditor, {
+        data: createFreeformPresetData('dark-slogan'),
+        setField: () => {},
+        setFields: () => {},
+      }),
+    );
+    assert.ok(darkHandwritingHtml.includes('深墨反白'));
+    assert.ok(darkHandwritingHtml.includes('反白明度'));
+    assert.ok(darkHandwritingHtml.includes('手寫體僅提供單一自然筆觸'));
+  });
+
+  it('renders dark-slogan preset with dark paper background, handwriting blocks, and dark HTML theme class', async () => {
+    const darkData = createFreeformPresetData('dark-slogan');
+    assert.equal(darkData.page.theme, 'dark');
+
+    const res = await ctx.renderEngine.render({
+      templateId: 'freeform',
+      data: darkData as unknown as Record<string, unknown>,
+      device: clara2e,
+      useCache: false,
+    });
+    assert.equal(res.meta.pages, 1);
+    assert.equal(res.meta.overflow, false);
+
+    // 檢驗左上角背景為深墨底（luma <= 32）
+    const { data: corner } = await sharp(res.pngBuffer)
+      .extract({ left: 8, top: 8, width: 16, height: 16 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const avgCorner = corner.reduce((sum, v) => sum + v, 0) / corner.length;
+    assert.ok(avgCorner <= 32, `Expected dark paper corner pixel <= 32, got ${avgCorner}`);
+
+    // 檢驗深墨紙模式下實掃條碼與 QR Code 仍可渲染且不中斷
+    const darkCodeRes = await ctx.renderEngine.render({
+      templateId: 'freeform',
+      data: {
+        schemaVersion: 1,
+        page: { ...darkData.page, frame: 'notched' },
+        blocks: [
+          {
+            id: 'c1',
+            type: 'callout',
+            label: 'NOTE',
+            content: '手寫引文測試',
+            font: 'handwriting',
+            size: 'md',
+            align: 'left',
+          },
+          {
+            id: 'b1',
+            type: 'barcode',
+            barcodeType: 'tw-carrier',
+            value: '/ABC123+',
+            caption: 'CARRIER',
+            align: 'center',
+          },
+          {
+            id: 'q1',
+            type: 'qrcode',
+            content: 'https://github.com/thomson1973/eink-board',
+            caption: 'REPO',
+            size: 'sm',
+            ecLevel: 'M',
+            align: 'center',
+          },
+        ],
+      },
+      device: clara2e,
+      useCache: false,
+    });
+    assert.equal(darkCodeRes.meta.pages, 1);
+    assert.equal(darkCodeRes.meta.overflow, false);
+
+    const card = ctx.cardsRepo.create({
+      kind: 'library',
+      templateId: 'freeform',
+      title: '深墨手寫標語',
+      data: darkData as unknown as Record<string, unknown>,
+    });
+    const html = exportCardHtml(ctx, card).content;
+    assert.ok(html.includes('freeform-canvas frame-thin theme-dark'));
+    assert.ok(html.includes('freeform-text handwriting'));
   });
 });

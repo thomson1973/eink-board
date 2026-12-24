@@ -77,6 +77,7 @@ export function createDefaultFreeformPage(
   } = {},
 ): FreeformPageConfig {
   return {
+    theme: overrides.theme ?? 'light',
     frame: overrides.frame ?? 'none',
     margin: overrides.margin ?? 'normal',
     verticalAlign: overrides.verticalAlign ?? 'top',
@@ -315,7 +316,7 @@ export function formatFreeformDateTime(
   };
 }
 
-export type FreeformPresetId = 'blank' | 'motto' | 'daily-checklist' | 'brew-spec';
+export type FreeformPresetId = 'blank' | 'motto' | 'dark-slogan' | 'daily-checklist' | 'brew-spec';
 
 export interface FreeformStarterPreset {
   id: FreeformPresetId;
@@ -398,6 +399,83 @@ export function createFreeformPresetData(
             id: generateFreeformBlockId('text'),
             type: 'text',
             content: 'Less, but better. Keep the surface calm and deliberate.',
+            font: 'latin-serif',
+            weight: 'regular',
+            italic: true,
+            size: 'sm',
+            tone: 'secondary',
+            align: 'center',
+          },
+        ],
+      };
+
+    case 'dark-slogan':
+      return {
+        schemaVersion: 1,
+        page: createDefaultFreeformPage({
+          theme: 'dark',
+          frame: 'thin',
+          margin: 'generous',
+          verticalAlign: 'middle',
+          header: {
+            enabled: true,
+            left: '',
+            center: 'QUIET STATEMENT',
+            right: '',
+            divider: false,
+          },
+          footer: {
+            enabled: true,
+            left: '',
+            center: 'ON FOR READING · OFF FOR LIVING',
+            right: '',
+            divider: false,
+          },
+        }),
+        blocks: [
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '開著是閱讀，\n關著是生活。',
+            font: 'handwriting',
+            weight: 'regular',
+            size: '2xl',
+            tone: 'black',
+            align: 'center',
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 10,
+          },
+          {
+            id: generateFreeformBlockId('divider'),
+            type: 'divider',
+            style: 'solid',
+            widthPct: 30,
+            align: 'center',
+          },
+          {
+            id: generateFreeformBlockId('spacer'),
+            type: 'spacer',
+            mode: 'fixed',
+            heightPt: 8,
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: '喚醒時是閱讀器，\n休眠時是安靜的態度。',
+            font: 'handwriting',
+            weight: 'regular',
+            size: 'md',
+            tone: 'strong',
+            align: 'center',
+          },
+          {
+            id: generateFreeformBlockId('text'),
+            type: 'text',
+            content: 'On for reading. Off for living.',
             font: 'latin-serif',
             weight: 'regular',
             italic: true,
@@ -584,6 +662,12 @@ export const FREEFORM_STARTER_PRESETS: FreeformStarterPreset[] = [
     name: '極簡座右銘',
     description: '四角飾角框＋垂直置中明體金句與裝飾線',
     createData: (now) => createFreeformPresetData('motto', now),
+  },
+  {
+    id: 'dark-slogan',
+    name: '深墨手寫標語',
+    description: '深墨反白紙面＋大字手寫標語與克制飾線（適合少量元素）',
+    createData: (now) => createFreeformPresetData('dark-slogan', now),
   },
   {
     id: 'daily-checklist',

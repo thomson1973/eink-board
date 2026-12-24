@@ -1349,6 +1349,25 @@ body {
 .freeform-canvas.frame-double { border: 3px double var(--ink); background: #ffffff; }
 .freeform-canvas.frame-corners,
 .freeform-canvas.frame-notched { border: 1px solid var(--ink); background: #ffffff; }
+.freeform-canvas.theme-dark {
+  --ink: #ffffff;
+  --ink-soft: #b8b8b8;
+  --ink-muted: #8f8f8f;
+  --rule: #4a4a4a;
+  background: #101010;
+  color: #ffffff;
+  border-color: #666666;
+}
+.freeform-canvas.theme-dark.frame-thin,
+.freeform-canvas.theme-dark.frame-double,
+.freeform-canvas.theme-dark.frame-corners,
+.freeform-canvas.theme-dark.frame-notched {
+  background: #101010;
+  border-color: #a5a5a5;
+}
+.handwriting {
+  font-family: "ChenYuluoyan 2.0", "ChenYuluoyan 2.0 Thin", "辰宇落雁體 2.0", "Kaiti TC", "STKaiti", cursive, serif;
+}
 .freeform-bar {
   display: flex;
   justify-content: space-between;
@@ -1799,15 +1818,24 @@ export function renderCardHtmlArticle(
         medium: '500',
         bold: '700',
       };
-      const textToneCss: Record<string, string> = {
-        black: 'var(--ink)',
-        strong: '#292929',
-        secondary: 'var(--ink-soft)',
-        muted: 'var(--ink-muted)',
-      };
+      const textToneCss: Record<string, string> =
+        page?.theme === 'dark'
+          ? {
+              black: '#ffffff',
+              strong: '#e6e6e6',
+              secondary: '#b4b4b4',
+              muted: '#8c8c8c',
+            }
+          : {
+              black: 'var(--ink)',
+              strong: '#292929',
+              secondary: 'var(--ink-soft)',
+              muted: 'var(--ink-muted)',
+            };
       const fontClassOf = (font: string): string => {
         if (font === 'sans') return 'sans';
         if (font === 'mono') return 'mono';
+        if (font === 'handwriting') return 'handwriting';
         return '';
       };
 
@@ -2055,8 +2083,9 @@ export function renderCardHtmlArticle(
       }
 
       const frameCls = page?.frame && page.frame !== 'none' ? ` frame-${escapeHtml(page.frame)}` : '';
+      const themeCls = page?.theme === 'dark' ? ' theme-dark' : '';
       bodyHtml = `
-        <div class="freeform-canvas${frameCls}">
+        <div class="freeform-canvas${frameCls}${themeCls}">
           ${renderBarHtml(page?.header, 'header-divider')}
           <div class="freeform-blocks">
             ${

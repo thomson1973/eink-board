@@ -5,6 +5,7 @@ import { inputCls, labelCls, type TemplateEditorProps } from './editor-styles';
 // ── 05 季節插畫金句海報表單 ──────────────────────────────────────────────────
 export function BotanicalPosterEditor({ data, setField }: TemplateEditorProps) {
   const dateText = String(data.date ?? '');
+  const quoteFont = data.quoteFont === 'handwriting' ? 'handwriting' : 'serif-bold';
   return (
     <div className="grid gap-3 rounded-md border border-[#DFD9CE] bg-white p-4 sm:grid-cols-3">
       <div>
@@ -36,7 +37,33 @@ export function BotanicalPosterEditor({ data, setField }: TemplateEditorProps) {
         onClear={() => setField('date', '')}
       />
       <div className="sm:col-span-3">
-        <label className={labelCls}>中文金句（支援換行）</label>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <label className={labelCls + ' mb-0'}>中文金句（支援換行）</label>
+          <div className="grid grid-cols-2 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-[11px]">
+            {[
+              { id: 'serif-bold', label: '活版粗明體', title: 'Noto Serif CJK TC Bold' },
+              {
+                id: 'handwriting',
+                label: '文青手寫體',
+                title: '辰宇落雁體 2.0（適合短句與詩意標語）',
+              },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                title={opt.title}
+                onClick={() => setField('quoteFont', opt.id)}
+                className={`cursor-pointer rounded px-2.5 py-0.5 font-medium transition ${
+                  quoteFont === opt.id
+                    ? 'bg-[#141414] text-white'
+                    : 'text-[#5E5952] hover:text-[#141414]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <textarea
           rows={3}
           className={inputCls}

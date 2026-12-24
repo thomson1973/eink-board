@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import type { TemplateId } from '../shared/types.js';
 import { KOBO_MODELS_BY_CODE, PREVIEW_DEVICES } from '../server/device/kobo-models.js';
 import { RenderEngine } from '../server/render/engine.js';
-import { FontManager } from '../server/render/fonts.js';
+import { CURATED_FONTS, FontManager } from '../server/render/fonts.js';
 import { TEMPLATE_PLUGINS } from '../server/templates/registry.js';
 
 async function measureCenterBinaryPurity(pngBuffer: Buffer, width: number, height: number): Promise<number> {
@@ -288,5 +288,35 @@ describe('Typst E-Ink Render Engine', () => {
     const second = await engine.render({ templateId: 'focus-card', data, device: clara2e });
     assert.equal(second.meta.cached, true);
     assert.equal(Buffer.compare(first.pngBuffer, second.pngBuffer), 0);
+  });
+
+  it('includes ChenYuluoyan 2.0 in CURATED_FONTS and renders botanical-poster & reading-excerpt in handwriting mode cleanly', async () => {
+    const chenyu = CURATED_FONTS.find((f) => f.id === 'chenyuluoyan-2-thin');
+    assert.ok(chenyu, 'Expected chenyuluoyan-2-thin in CURATED_FONTS');
+    assert.equal(chenyu.filename, 'ChenYuluoyan-2.0-Thin.ttf');
+
+    const botanicalRes = await engine.render({
+      templateId: 'botanical-poster',
+      data: {
+        ...TEMPLATE_PLUGINS['botanical-poster'].meta.defaultData,
+        quoteFont: 'handwriting',
+      },
+      device: clara2e,
+      useCache: false,
+    });
+    assert.equal(botanicalRes.meta.pages, 1);
+    assert.equal(botanicalRes.meta.overflow, false);
+
+    const excerptRes = await engine.render({
+      templateId: 'reading-excerpt',
+      data: {
+        ...TEMPLATE_PLUGINS['reading-excerpt'].meta.defaultData,
+        quoteFont: 'handwriting',
+      },
+      device: clara2e,
+      useCache: false,
+    });
+    assert.equal(excerptRes.meta.pages, 1);
+    assert.equal(excerptRes.meta.overflow, false);
   });
 });

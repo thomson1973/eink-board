@@ -65,15 +65,17 @@ export function ReadingExcerptEditor({ data, setField }: TemplateEditorProps) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className={labelCls}>主文字體（書名維持細明體落款）</label>
-            <div className="grid grid-cols-3 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
+            <div className="grid grid-cols-4 rounded border border-[#DFD9CE] bg-[#F7F5F0] p-0.5 text-xs">
               {[
-                { id: 'serif-bold', label: '活版粗明體' },
-                { id: 'sans-medium', label: '現代中黑體' },
-                { id: 'serif-regular', label: '輕盈細明體' },
+                { id: 'serif-bold', label: '粗明體', title: 'Noto Serif CJK TC Bold（活版粗明體）' },
+                { id: 'sans-medium', label: '中黑體', title: 'Noto Sans CJK TC Medium（現代中黑體）' },
+                { id: 'serif-regular', label: '細明體', title: 'Noto Serif CJK TC Regular（輕盈細明體）' },
+                { id: 'handwriting', label: '手寫體', title: '辰宇落雁體 2.0（適合短句與詩行）' },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
+                  title={opt.title}
                   onClick={() => setField('quoteFont', opt.id)}
                   className={`cursor-pointer rounded py-1 text-center font-medium transition ${
                     quoteFont === opt.id

@@ -12,11 +12,12 @@ export const TEMPLATE_IDS = [
 
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
+export type FreeformTheme = 'light' | 'dark';
 export type FreeformFrame = 'none' | 'thin' | 'double' | 'corners' | 'notched';
 export type FreeformMargin = 'compact' | 'normal' | 'generous';
 export type FreeformVerticalAlign = 'top' | 'middle' | 'bottom';
 export type FreeformAlign = 'left' | 'center' | 'right';
-export type FreeformTextFont = 'serif' | 'sans' | 'mono' | 'latin-serif';
+export type FreeformTextFont = 'serif' | 'sans' | 'mono' | 'latin-serif' | 'handwriting';
 export type FreeformTextWeight = 'regular' | 'medium' | 'bold';
 export type FreeformTextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 export type FreeformTextTone = 'black' | 'strong' | 'secondary' | 'muted';
@@ -33,7 +34,7 @@ export type FreeformDateTimeDisplay =
   | 'datetime';
 export type FreeformImageWidth = 40 | 60 | 80 | 100;
 export type FreeformImageAspect = '1:1' | '4:3' | '16:9' | '3:4';
-export type FreeformCalloutFont = 'serif' | 'sans';
+export type FreeformCalloutFont = 'serif' | 'sans' | 'handwriting';
 export type FreeformCalloutSize = 'sm' | 'md' | 'lg';
 export type FreeformKvStyle = 'ruled' | 'dotted' | 'plain';
 export type FreeformKvFont = 'serif' | 'sans' | 'mono';
@@ -50,6 +51,7 @@ export interface FreeformBarConfig {
 }
 
 export interface FreeformPageConfig {
+  theme?: FreeformTheme;
   frame: FreeformFrame;
   margin: FreeformMargin;
   verticalAlign: FreeformVerticalAlign;

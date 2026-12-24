@@ -64,7 +64,7 @@ Zero-dependency local letterpress studio for Kobo e-ink screensaver boards.
 | `gallery-poster` | 藝廊展覽攝影海報 (`Gallery Exhibition Poster`) | 美術館展卡海報 | 攝影作品裝裱版面，支援 Atkinson 點陣／16 階灰階切換 |
 | `botanical-poster` | 季節插畫金句海報 (`Botanical Quote Poster`) | 活版印刷歲時海報 | 白底水墨／植物插畫自動吸白融合，搭配節氣金句 |
 | `reading-excerpt` | 活版書摘筆記卡 (`Ex Libris Reading Excerpt`) | 精裝書扉頁書摘 | 純文字大留白排版，支援從 Kobo 書摘庫直接轉卡 |
-| `freeform` | 自由版型工作台 (`Freeform Studio`) | 活版積木工坊 | 拖曳堆疊 10 類積木（文字、多圖、左直線引文框、鍵值列、清單、日期時間、實掃條碼、QR Code、分隔線、固定／彈性留白），自訂頁面框線、邊距、對齊與頁首頁尾（內建 4 組起始範本） |
+| `freeform` | 自由版型工作台 (`Freeform Studio`) | 活版積木工坊 | 拖曳堆疊 10 類積木（文字、多圖、左直線引文框、鍵值列、清單、日期時間、實掃條碼、QR Code、分隔線、固定／彈性留白），自訂紙面風格（白紙黑墨／深墨反白）、框線、邊距、對齊與頁首頁尾（內建 5 組起始範本，含手寫標語） |
 
 ### 自由版型印刷台介面
 
@@ -171,6 +171,7 @@ npm run build      # 建置 dist/server 與 dist/web
 - **[Noto Serif CJK TC & Noto Sans CJK TC](https://github.com/notofonts/noto-cjk)** — SIL OFL 1.1
 - **[EB Garamond](https://github.com/octaviopardo/EBGaramond12)** — SIL OFL 1.1
 - **[IBM Plex Mono](https://github.com/google/fonts/tree/main/ofl/ibmplexmono)** — SIL OFL 1.1
+- **[辰宇落雁體 2.0 (ChenYuluoyan 2.0 Thin)](https://github.com/Chenyu-otf/chenyuluoyan_thin)** — SIL OFL 1.1
 
 ### 核心第三方相依套件
 

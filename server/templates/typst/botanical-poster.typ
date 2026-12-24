@@ -106,9 +106,23 @@
     )
   ]
 
+  #let quote-is-handwriting = data.at("quoteFont", default: "serif-bold") == "handwriting"
   #block(width: caption-band-w, below: 5.5pt * s)[
-    #text(font: serif-fonts, size: 10pt * ts, weight: "bold", tracking: 0.05em, fill: ink-black)[
-      #par(leading: 0.65em, justify: false)[#data.quote]
+    #if quote-is-handwriting [
+      #text(
+        font: handwriting-fonts,
+        size: 14.5pt * ts,
+        weight: "regular",
+        stroke: handwriting-stroke(ink-black, scale: calc.sqrt(s)),
+        tracking: 0.04em,
+        fill: ink-black,
+      )[
+        #par(leading: 0.56em, justify: false)[#data.quote]
+      ]
+    ] else [
+      #text(font: serif-fonts, size: 10pt * ts, weight: "bold", tracking: 0.05em, fill: ink-black)[
+        #par(leading: 0.65em, justify: false)[#data.quote]
+      ]
     ]
   ]
   #if data.quoteEn != "" [

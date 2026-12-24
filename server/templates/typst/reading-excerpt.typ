@@ -16,13 +16,20 @@
 } else {
   "corners"
 }
-#let quote-font-mode = if data.quoteFont in ("serif-bold", "sans-medium", "serif-regular") {
+#let quote-font-mode = if data.quoteFont in ("serif-bold", "sans-medium", "serif-regular", "handwriting") {
   data.quoteFont
 } else {
   "serif-bold"
 }
 
-#let quote-font-family = if quote-font-mode == "sans-medium" { sans-fonts } else { serif-fonts }
+#let quote-is-handwriting = quote-font-mode == "handwriting"
+#let quote-font-family = if quote-font-mode == "sans-medium" {
+  sans-fonts
+} else if quote-is-handwriting {
+  handwriting-fonts
+} else {
+  serif-fonts
+}
 #let quote-font-weight = if quote-font-mode == "serif-bold" {
   "bold"
 } else if quote-font-mode == "sans-medium" {
@@ -30,19 +37,26 @@
 } else {
   "regular"
 }
+#let quote-stroke = if quote-is-handwriting { handwriting-stroke(ink-black) } else { none }
 #let quote-tracking = if quote-font-mode == "serif-bold" {
   0.05em
-} else if quote-font-mode == "sans-medium" {
+} else if quote-font-mode == "sans-medium" or quote-is-handwriting {
   0.04em
 } else {
   0.03em
 }
-#let quote-leading = if quote-font-mode == "serif-bold" { 1.0em } else { 0.94em }
+#let quote-leading = if quote-is-handwriting {
+  0.80em
+} else if quote-font-mode == "serif-bold" {
+  1.0em
+} else {
+  0.94em
+}
 
-// ── 依字數自動微調主引文字級（支援手動指定） ──
+// ── 依字數自動微調主引文字級（支援手動指定；手寫體光學放大 ~1.3x） ──
 #let quote-str = str(data.quote)
 #let quote-len = quote-str.clusters().len()
-#let quote-size = if data.fontSize == "large" {
+#let base-quote-size = if data.fontSize == "large" {
   12.2pt
 } else if data.fontSize == "medium" {
   10.0pt
@@ -59,6 +73,7 @@
     8.2pt
   }
 }
+#let quote-size = if quote-is-handwriting { base-quote-size * 1.32 } else { base-quote-size }
 
 // ── 邊角裝飾繪製函式 ──
 #let draw-corners-frame() = {
@@ -186,6 +201,7 @@
             font: quote-font-family,
             size: quote-size,
             weight: quote-font-weight,
+            stroke: quote-stroke,
             tracking: quote-tracking,
             fill: ink-black,
           )[
