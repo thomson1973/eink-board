@@ -34,7 +34,7 @@
 | 版本 | 主題定位 | 狀態 | 核心交付 |
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | 公開初版（MVP） | 已發行 | 6 款活版模板、Kobo 書摘庫、USB 零侵入同步、開源字型包 |
-| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 進行中（`M2-1`、`M2-2`、`M2-3` 已完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
+| **`v0.2.0`** | 日常體驗、設定中心與資料可攜 | 已完成（`M2-1`～`M2-4` 全部完成） | 卡片庫手風琴／釘選、統一日期選擇器、DB 遷移地基、設定中心、雙層次匯出／匯入 |
 | **`v0.3.0`** | 自由版型 Phase 1（積木 MVP） | 規劃中 | 編輯器模組化拆檔、積木堆疊引擎（文字／分隔線／留白／清單／日期時間、框線、對齊、頁首頁尾） |
 | **`v0.4.0`** | 自由版型 Phase 2（影像與進階積木） | 規劃中 | `RenderEngine` 多圖槽與抖動快取、`card_assets` 追蹤、圖片／引文框／KV 列／條碼積木 |
 | **`v0.5.0`** | 跨裝置同步（同步資料夾 Tier 2） | 規劃中 | `tombstones` 刪除紀錄、Per-entity JSON 雙向同步（相容 iCloud / Google Drive 桌面版 / Dropbox / Git） |
@@ -50,6 +50,7 @@
 > - `M2-1` 資料庫版本化遷移地基（`user_version = 1`）、升級前自動備份與資產路徑可攜性
 > - `M2-2` 設定中心（Settings）基礎架構（`SettingsRepo`、`/api/settings` & `/api/settings/storage`、`SettingsModal` 四分頁）
 > - `M2-3` 系統可讀「資料型匯出／匯入」（Portable Archive `.zip`、`/api/transfer/*`、`eink-board export/import` CLI、設定中心差異預覽匯入流程）
+> - `M2-4` 人可讀「閱讀與分享型匯出」（`RenderEngine.renderPdf()`、`server/transfer/human-export.ts`、單卡 PNG/PDF/Markdown/HTML 匯出選單與整庫 Markdown `.zip` / 離線 HTML 匯出）
 
 ### `M2-1`：資料庫版本化遷移地基與資產路徑可攜性（已完成）
 - **狀態**：已完成（`PRAGMA user_version = 1`、升級前 `wal_checkpoint(TRUNCATE)` 自動備份與保留上限、`AssetsRepo` 跨機路徑 fallback、`test/db-migration.test.ts` 凍結 `v0.1.0` 回歸測試全數通過）。
@@ -99,7 +100,8 @@
   - 前端：於設定中心提供「一鍵匯出完整備份」與「上傳封存檔 → 差異預覽 → 確認匯入」流程。
 - **驗收條件**：完整匯出 → 清空或新建空庫匯入 → 卡片、圖片、書摘、書摘關聯與輪播順序 100% 還原；重複合併匯入保持冪等不產生重複資料。
 
-### `M2-4`：人可讀「閱讀與分享型匯出」（Markdown / HTML / PDF）
+### `M2-4`：人可讀「閱讀與分享型匯出」（Markdown / HTML / PDF）（已完成）
+- **狀態**：已完成（`RenderEngine.renderPdf()` 零依賴向量 PDF、`server/transfer/human-export.ts` 全 6 款模板 Markdown / 離線 HTML 轉換器與整庫 Markdown `.zip` 合集、`/api/transfer` 單卡與整庫匯出端點、`EinkPreview` 四格式匯出下拉選單、`SettingsModal` 整庫匯出控制、`test/human-export.test.ts` 與 `test/settings-ui.test.ts` 全數通過）。
 - **目標**：提供「給人看」的匯出能力，讓使用者可隨時脫離系統移轉至 Obsidian / Notion，或直接分享食譜、海報與書摘給未安裝 `eink-board` 的對象。
 - **三種格式與定位**：
   1. **Markdown（`.md` 或 `.zip` 含 `assets/` 原圖）**：

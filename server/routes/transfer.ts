@@ -1,10 +1,22 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type {
   ArchiveCardConflictStrategy,
   ArchiveImportMode,
   ArchiveImportOptions,
+  CardRecord,
+  TemplateId,
 } from '../../shared/types.js';
 import type { AppContext } from '../context.js';
+import { getDeviceById } from '../device/kobo-models.js';
+import {
+  buildContentDisposition,
+  exportCardHtml,
+  exportCardMarkdown,
+  exportLibraryHtml,
+  exportLibraryMarkdownZip,
+  sanitizeFilenameStem,
+} from '../transfer/human-export.js';
 import {
   ArchiveValidationError,
   exportPortableArchive,
@@ -19,6 +31,98 @@ const VALID_CONFLICT_STRATEGIES = new Set<ArchiveCardConflictStrategy>([
   'skip',
   'duplicate',
 ]);
+
+const templateIdEnum = z.enum([
+  'recipe-kitchen',
+  'focus-card',
+  'market-receipt',
+  'gallery-poster',
+  'botanical-poster',
+  'reading-excerpt',
+]);
+
+const exportCardPostSchema = z.object({
+  cardId: z.string().optional(),
+  templateId: templateIdEnum,
+  kind: z.enum(['library', 'memo']).optional(),
+  title: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  data: z.record(z.unknown()).default({}),
+  notesMarkdown: z.string().optional(),
+  assetId: z.string().nullable().optional(),
+  pinned: z.boolean().optional(),
+  inDeck: z.boolean().optional(),
+  deviceId: z.string().optional(),
+});
+
+type HumanCardFormat = 'markdown' | 'html' | 'pdf';
+const VALID_CARD_FORMATS = new Set<HumanCardFormat>(['markdown', 'html', 'pdf']);
+
+async function respondCardExport(
+  ctx: AppContext,
+  card: CardRecord,
+  format: HumanCardFormat,
+  deviceId?: string,
+): Promise<Response> {
+  if (format === 'markdown') {
+    const exported = exportCardMarkdown(ctx, card);
+    return new Response(exported.content, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Content-Disposition': buildContentDisposition(exported.filename, exported.asciiFallback),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  if (format === 'html') {
+    const exported = exportCardHtml(ctx, card);
+    return new Response(exported.content, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Disposition': buildContentDisposition(exported.filename, exported.asciiFallback),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  const effectiveDeviceId = deviceId || ctx.settingsRepo.getAll().defaultDeviceId;
+  const device = getDeviceById(effectiveDeviceId);
+  const assetInfo = card.assetId ? ctx.assetsRepo.getStoragePath(card.assetId) : null;
+
+  const pdfResult = await ctx.renderEngine.renderPdf({
+    templateId: card.templateId,
+    data: card.data,
+    device,
+    assetFilePath: assetInfo?.path ?? null,
+    assetCacheKey: card.assetId ?? null,
+  });
+
+  const stem = sanitizeFilenameStem(
+    card.title || card.templateId,
+    `${card.templateId}-${card.id.slice(0, 8)}`,
+  );
+  const filename = `${stem}.pdf`;
+  const asciiFallback = `${card.templateId}-${card.id.slice(0, 8)}.pdf`;
+
+  return new Response(new Uint8Array(pdfResult.pdfBuffer), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': buildContentDisposition(filename, asciiFallback),
+      'Cache-Control': 'no-store',
+      'X-Eink-Pages': String(pdfResult.meta.pages),
+      'X-Eink-Overflow': pdfResult.meta.overflow ? 'true' : 'false',
+      'X-Eink-Width': String(pdfResult.meta.width),
+      'X-Eink-Height': String(pdfResult.meta.height),
+      'X-Eink-Render-Ms': String(pdfResult.meta.renderMs),
+      'X-Eink-Dither-Ms': String(pdfResult.meta.ditherMs),
+      'X-Eink-Bytes': String(pdfResult.meta.bytes),
+    },
+  });
+}
 
 async function parseImportRequestForm(
   form: FormData,
@@ -124,6 +228,85 @@ export function createTransferRoute(ctx: AppContext): Hono {
       }
       throw err;
     }
+  });
+
+  // ── M2-4：人可讀匯出（整庫 Markdown .zip / 離線 HTML & 單卡 Markdown / HTML / PDF） ──
+
+  app.get('/export-markdown', () => {
+    const exported = exportLibraryMarkdownZip(ctx);
+    return new Response(new Uint8Array(exported.buffer), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': buildContentDisposition(exported.filename, exported.filename),
+        'Cache-Control': 'no-store',
+        'X-Eink-Export-Cards': String(exported.counts.cards),
+        'X-Eink-Export-Notes': String(exported.counts.readingNotes),
+        'X-Eink-Export-Assets': String(exported.counts.assets),
+      },
+    });
+  });
+
+  app.get('/export-html', () => {
+    const exported = exportLibraryHtml(ctx);
+    return new Response(exported.html, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Disposition': buildContentDisposition(exported.filename, exported.filename),
+        'Cache-Control': 'no-store',
+        'X-Eink-Export-Cards': String(exported.counts.cards),
+        'X-Eink-Export-Notes': String(exported.counts.readingNotes),
+        'X-Eink-Export-Assets': String(exported.counts.assets),
+      },
+    });
+  });
+
+  app.get('/cards/:id/export/:format', async (c) => {
+    const format = c.req.param('format') as HumanCardFormat;
+    if (!VALID_CARD_FORMATS.has(format)) {
+      return c.json({ error: '不支援的匯出格式（僅支援 markdown、html 或 pdf）' }, 400);
+    }
+
+    const card = ctx.cardsRepo.getById(c.req.param('id'));
+    if (!card) {
+      return c.json({ error: '找不到卡片' }, 404);
+    }
+
+    const deviceId = c.req.query('deviceId') || undefined;
+    return respondCardExport(ctx, card, format, deviceId);
+  });
+
+  app.post('/export-card/:format', async (c) => {
+    const format = c.req.param('format') as HumanCardFormat;
+    if (!VALID_CARD_FORMATS.has(format)) {
+      return c.json({ error: '不支援的匯出格式（僅支援 markdown、html 或 pdf）' }, 400);
+    }
+
+    const body = await c.req.json();
+    const parsed = exportCardPostSchema.parse(body);
+    const existing = parsed.cardId ? ctx.cardsRepo.getById(parsed.cardId) : null;
+    const now = new Date().toISOString();
+
+    const card: CardRecord = {
+      id: existing?.id ?? parsed.cardId ?? 'draft',
+      kind: parsed.kind ?? existing?.kind ?? 'library',
+      templateId: parsed.templateId as TemplateId,
+      title: parsed.title ?? existing?.title ?? '',
+      tags: parsed.tags ?? existing?.tags ?? [],
+      data: parsed.data,
+      notesMarkdown: parsed.notesMarkdown ?? existing?.notesMarkdown ?? '',
+      assetId: parsed.assetId !== undefined ? parsed.assetId : (existing?.assetId ?? null),
+      sourceNoteId: existing?.sourceNoteId ?? null,
+      pinned: parsed.pinned ?? existing?.pinned ?? false,
+      inDeck: parsed.inDeck ?? existing?.inDeck ?? false,
+      deckOrder: existing?.deckOrder ?? 0,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: existing?.updatedAt ?? now,
+      lastPrintedAt: existing?.lastPrintedAt ?? null,
+    };
+
+    return respondCardExport(ctx, card, format, parsed.deviceId);
   });
 
   return app;

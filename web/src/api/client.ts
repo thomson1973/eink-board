@@ -426,3 +426,98 @@ export async function importArchiveFile(
   }
   return payload as ArchiveImportResult;
 }
+
+// ── M2-4：人可讀匯出（單卡 PDF / Markdown / HTML & 整庫 Markdown .zip / 離線 HTML） ──
+
+export async function exportCardFile(
+  format: 'pdf' | 'markdown' | 'html',
+  input: {
+    cardId?: string;
+    templateId: TemplateId;
+    kind?: CardKind;
+    title?: string;
+    tags?: string[];
+    data: Record<string, unknown>;
+    notesMarkdown?: string;
+    assetId?: string | null;
+    pinned?: boolean;
+    inDeck?: boolean;
+    deviceId?: string;
+  },
+): Promise<{ blob: Blob; filename: string; pages?: number; overflow?: boolean }> {
+  const res = await fetch(`/api/transfer/export-card/${format}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error((payload as { error?: string }).error || `卡片匯出失敗 (${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const ext = format === 'markdown' ? 'md' : format;
+  const filename = parseAttachmentFilename(
+    res.headers.get('Content-Disposition'),
+    `${input.templateId}.${ext}`,
+  );
+  const pagesHeader = res.headers.get('X-Eink-Pages');
+  return {
+    blob,
+    filename,
+    pages: pagesHeader ? Number(pagesHeader) : undefined,
+    overflow: res.headers.get('X-Eink-Overflow') === 'true',
+  };
+}
+
+export async function exportLibraryMarkdownZipFile(): Promise<{
+  blob: Blob;
+  filename: string;
+  counts: { cards: number; readingNotes: number; assets: number };
+}> {
+  const res = await fetch('/api/transfer/export-markdown', { method: 'GET' });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error((payload as { error?: string }).error || `整庫 Markdown 匯出失敗 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const filename = parseAttachmentFilename(
+    res.headers.get('Content-Disposition'),
+    'eink-board-markdown.zip',
+  );
+  return {
+    blob,
+    filename,
+    counts: {
+      cards: Number(res.headers.get('X-Eink-Export-Cards') || '0'),
+      readingNotes: Number(res.headers.get('X-Eink-Export-Notes') || '0'),
+      assets: Number(res.headers.get('X-Eink-Export-Assets') || '0'),
+    },
+  };
+}
+
+export async function exportLibraryHtmlFile(): Promise<{
+  blob: Blob;
+  filename: string;
+  counts: { cards: number; readingNotes: number; assets: number };
+}> {
+  const res = await fetch('/api/transfer/export-html', { method: 'GET' });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error((payload as { error?: string }).error || `整庫 HTML 匯出失敗 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const filename = parseAttachmentFilename(
+    res.headers.get('Content-Disposition'),
+    'eink-board-library.html',
+  );
+  return {
+    blob,
+    filename,
+    counts: {
+      cards: Number(res.headers.get('X-Eink-Export-Cards') || '0'),
+      readingNotes: Number(res.headers.get('X-Eink-Export-Notes') || '0'),
+      assets: Number(res.headers.get('X-Eink-Export-Assets') || '0'),
+    },
+  };
+}

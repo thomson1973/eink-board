@@ -131,6 +131,18 @@ export interface RenderMeta {
   cached: boolean;
 }
 
+export interface PdfRenderMeta {
+  pages: number;
+  overflow: boolean;
+  width: number;
+  height: number;
+  renderMs: number;
+  ditherMs: number;
+  bytes: number;
+}
+
+export type CardExportFormat = 'png' | 'pdf' | 'markdown' | 'html';
+
 export interface ReadingNoteRecord {
   id: string;
   source: 'kobo' | 'manual';

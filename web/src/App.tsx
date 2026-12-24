@@ -4,6 +4,7 @@ import type {
   AppSettingsPatch,
   ArchiveImportResult,
   AssetRecord,
+  CardExportFormat,
   CardRecord,
   ConnectedKoboDevice,
   DeviceSpec,
@@ -26,6 +27,7 @@ import {
   deleteReadingNote,
   deployToKobo,
   ejectKobo,
+  exportCardFile,
   fetchAssets,
   fetchCards,
   fetchDeviceStatus,
@@ -126,6 +128,7 @@ export function App() {
 
   const [saving, setSaving] = useState(false);
   const [deploying, setDeploying] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<CardExportFormat | null>(null);
   const [ejectAfter, setEjectAfterState] = useState(initialBoot.ejectAfter);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingDeleteCard, setPendingDeleteCard] = useState<CardRecord | null>(null);
@@ -780,6 +783,43 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportCard = async (format: 'pdf' | 'markdown' | 'html') => {
+    if (!selectedCard) return;
+    setExportingFormat(format);
+    try {
+      const res = await exportCardFile(format, {
+        cardId: selectedCard.id,
+        templateId: selectedCard.templateId,
+        kind: selectedCard.kind,
+        title: selectedCard.title,
+        tags: selectedCard.tags,
+        data: selectedCard.data,
+        notesMarkdown: selectedCard.notesMarkdown,
+        assetId: selectedCard.assetId,
+        pinned: selectedCard.pinned,
+        inDeck: selectedCard.inDeck,
+        deviceId: effectiveDeviceId,
+      });
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      const formatLabel =
+        format === 'pdf'
+          ? `向量 PDF${res.pages && res.pages > 1 ? `（共 ${res.pages} 頁）` : ''}`
+          : format === 'markdown'
+            ? 'Markdown'
+            : '離線 HTML';
+      showToast('ok', `已匯出 ${formatLabel}：${res.filename}`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '匯出卡片失敗');
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   // ── 管線 A：閱讀書摘庫操作 ──────────────────────────────────────────────────
   const handleSyncKoboNotes = async () => {
     setSyncingNotes(true);
@@ -976,6 +1016,9 @@ export function App() {
             deploying={deploying}
             onDeploySingle={() => void handleDeploySingle()}
             onDownloadPng={handleDownloadPng}
+            canExportCard={Boolean(selectedCard)}
+            exportingFormat={exportingFormat}
+            onExportCard={(format) => void handleExportCard(format)}
           />
         </main>
       )}

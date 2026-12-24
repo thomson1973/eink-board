@@ -8,8 +8,10 @@ import {
   Copy,
   Database,
   Download,
+  FileCode2,
   FileText,
   FolderOpen,
+  Globe,
   HardDrive,
   Loader2,
   RefreshCw,
@@ -34,6 +36,8 @@ import type {
   StorageOverview,
 } from '../../../shared/types';
 import {
+  exportLibraryHtmlFile,
+  exportLibraryMarkdownZipFile,
   exportPortableArchiveFile,
   importArchiveFile,
   previewArchiveImport,
@@ -140,6 +144,10 @@ export function SettingsModal({
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
   const previewSeqRef = useRef(0);
   const [exportingArchive, setExportingArchive] = useState(false);
+  const [exportingHumanFormat, setExportingHumanFormat] = useState<'markdown' | 'html' | null>(
+    null,
+  );
+  const [humanExportError, setHumanExportError] = useState<string | null>(null);
   const [selectedArchiveFile, setSelectedArchiveFile] = useState<File | null>(null);
   const [importOptions, setImportOptions] = useState<ArchiveImportOptions>({
     mode: initialArchivePreview?.options.mode ?? 'merge',
@@ -240,6 +248,34 @@ export function SettingsModal({
       onNotify?.('error', message);
     } finally {
       setExportingArchive(false);
+    }
+  };
+
+  const handleExportLibraryHuman = async (format: 'markdown' | 'html') => {
+    setExportingHumanFormat(format);
+    setHumanExportError(null);
+    try {
+      const { blob, filename, counts } =
+        format === 'markdown'
+          ? await exportLibraryMarkdownZipFile()
+          : await exportLibraryHtmlFile();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      const label = format === 'markdown' ? 'Markdown 合集' : '離線 HTML 合集';
+      onNotify?.(
+        'ok',
+        `已下載整庫 ${label}（${counts.cards} 張卡片、${counts.readingNotes} 筆書摘）：${filename}`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '整庫人可讀匯出失敗';
+      setHumanExportError(message);
+      onNotify?.('error', message);
+    } finally {
+      setExportingHumanFormat(null);
     }
   };
 
@@ -1163,43 +1199,87 @@ export function SettingsModal({
                   )}
                 </section>
 
-                {/* M2-4 人可讀匯出入口（預留 + 現有書摘匯出捷徑） */}
+                {/* M2-4 人可讀匯出入口（整庫 Markdown 合集 / 離線 HTML + 書摘捷徑） */}
                 <section className="rounded-md border border-[#DFD9CE] bg-white p-4">
                   <div className="flex items-start gap-2.5">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[#F7F5F0] text-[#141414]">
                       <FileText className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h4 className="text-xs font-semibold text-[#141414]">
                           閱讀與分享型匯出（Markdown / 離線 HTML / 向量 PDF）
                         </h4>
-                        <span className="rounded bg-[#EFECE4] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#5E5952]">
-                          M2-4 即將推出
+                        <span className="rounded bg-[#EDF6F0] px-1.5 py-0.5 font-mono-tech text-[10px] font-medium text-[#1F5134]">
+                          Obsidian / Notion / 離線閱讀
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[#6B665E]">
-                        將整庫卡片轉出為可直接放進 Obsidian / Notion 的 Markdown 合集、單檔離線 HTML，或以內建 Typst 輸出零依賴向量 PDF。
+                        將整庫卡片與書摘轉出為依模板分資料夾的 Markdown 壓縮包（含 YAML frontmatter 與 <code className="font-mono-tech">assets/</code> 原圖），或單一離線 HTML 閱讀合集，免安裝即可閱讀、分享與列印。
                       </p>
 
-                      {onOpenNotesWorkspace && (
-                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded border border-[#E5DFD3] bg-[#FAF8F4] px-3 py-2.5">
-                          <span className="text-[11px] text-[#5E5952]">
-                            目前「書摘庫」已支援匯出閱讀書摘為 Markdown 或 JSON。
+                      <div className="mt-3.5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={exportingHumanFormat !== null}
+                          onClick={() => void handleExportLibraryHuman('markdown')}
+                          className="flex cursor-pointer items-center gap-1.5 rounded bg-[#141414] px-3 py-1.5 text-xs font-medium text-[#F7F5F0] transition hover:bg-[#2C2C2C] disabled:opacity-50"
+                        >
+                          {exportingHumanFormat === 'markdown' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <FileCode2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {exportingHumanFormat === 'markdown'
+                              ? '打包 Markdown 中...'
+                              : '匯出整庫 Markdown 合集（.zip）'}
                           </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingHumanFormat !== null}
+                          onClick={() => void handleExportLibraryHuman('html')}
+                          className="flex cursor-pointer items-center gap-1.5 rounded border border-[#D4CEC2] bg-[#FAF8F4] px-3 py-1.5 text-xs font-medium text-[#141414] transition hover:border-[#141414] disabled:opacity-50"
+                        >
+                          {exportingHumanFormat === 'html' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Globe className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {exportingHumanFormat === 'html'
+                              ? '產生離線 HTML 中...'
+                              : '匯出整庫離線 HTML（.html）'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {humanExportError && (
+                        <div className="mt-3 flex items-start gap-2 rounded border border-[#E5B4AA] bg-[#FDECE8] px-3 py-2 text-xs text-[#962E1B]">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{humanExportError}</span>
+                        </div>
+                      )}
+
+                      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded border border-[#E5DFD3] bg-[#FAF8F4] px-3 py-2.5">
+                        <span className="text-[11px] text-[#5E5952]">
+                          單張卡片的 <strong>PNG / 向量 PDF / Markdown / HTML</strong> 匯出，可於印刷台右側預覽列「匯出」選單使用。
+                        </span>
+                        {onOpenNotesWorkspace && (
                           <button
                             type="button"
                             onClick={() => {
                               onClose();
                               onOpenNotesWorkspace();
                             }}
-                            className="flex cursor-pointer items-center gap-1 rounded bg-[#141414] px-2.5 py-1 text-[11px] font-medium text-[#F7F5F0] transition hover:bg-[#2C2C2C]"
+                            className="flex shrink-0 cursor-pointer items-center gap-1 rounded bg-[#141414] px-2.5 py-1 text-[11px] font-medium text-[#F7F5F0] transition hover:bg-[#2C2C2C]"
                           >
                             <span>前往書摘庫</span>
                             <ArrowRight className="h-3 w-3" />
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
                 </section>

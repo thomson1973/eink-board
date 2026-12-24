@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { NodeCompiler } from '@myriaddreamin/typst-ts-node-compiler';
+import { NodeCompiler, type NodeTypstDocument } from '@myriaddreamin/typst-ts-node-compiler';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
-import type { DeviceSpec, RenderMeta, TemplateId } from '../../shared/types.js';
+import type { DeviceSpec, PdfRenderMeta, RenderMeta, TemplateId } from '../../shared/types.js';
 import { PACKAGE_ROOT } from '../config/paths.js';
 import { DEFAULT_DEVICE } from '../device/kobo-models.js';
 import { getTemplatePlugin } from '../templates/registry.js';
@@ -24,6 +24,20 @@ export interface RenderRequest {
 export interface RenderResult {
   pngBuffer: Buffer;
   meta: RenderMeta;
+}
+
+export interface PdfRenderResult {
+  pdfBuffer: Buffer;
+  meta: PdfRenderMeta;
+}
+
+interface CompiledDocumentContext {
+  doc: NodeTypstDocument;
+  device: DeviceSpec;
+  pages: number;
+  overflow: boolean;
+  ditherMs: number;
+  resvgImageRendering: 0 | 1;
 }
 
 const MAX_CACHE_ENTRIES = 32;
@@ -55,40 +69,13 @@ export class RenderEngine {
     this.cache.clear();
   }
 
-  async render(req: RenderRequest): Promise<RenderResult> {
+  private async withCompiledDocument<T>(
+    req: RenderRequest,
+    parsedData: Record<string, unknown>,
+    device: DeviceSpec,
+    consume: (ctx: CompiledDocumentContext) => Promise<T> | T,
+  ): Promise<T> {
     const plugin = getTemplatePlugin(req.templateId);
-    const device = req.device ?? DEFAULT_DEVICE;
-    const parsedData = plugin.schema.parse(req.data ?? {}) as Record<string, unknown>;
-
-    const cacheKey = createHash('sha256')
-      .update(
-        JSON.stringify({
-          g: this.fontGeneration,
-          t: req.templateId,
-          d: device.id,
-          w: device.width,
-          h: device.height,
-          p: device.ppi,
-          data: parsedData,
-          asset: req.assetCacheKey ?? req.assetFilePath ?? null,
-        }),
-      )
-      .digest('hex');
-
-    if (req.useCache !== false) {
-      const hit = this.cache.get(cacheKey);
-      if (hit) {
-        // LRU refresh
-        this.cache.delete(cacheKey);
-        this.cache.set(cacheKey, hit);
-        return {
-          pngBuffer: hit.pngBuffer,
-          meta: { ...hit.meta, cached: true },
-        };
-      }
-    }
-
-    const t0 = performance.now();
     let shadowFsPath: string | null = null;
     let ditherMs = 0;
     let resvgImageRendering: 0 | 1 = 0;
@@ -139,6 +126,63 @@ export class RenderEngine {
       const pages = doc.numOfPages;
       const overflow = pages > 1;
 
+      return await consume({
+        doc,
+        device,
+        pages,
+        overflow,
+        ditherMs,
+        resvgImageRendering,
+      });
+    } finally {
+      if (shadowFsPath) {
+        this.compiler.unmapShadow(shadowFsPath);
+      }
+    }
+  }
+
+  async render(req: RenderRequest): Promise<RenderResult> {
+    const plugin = getTemplatePlugin(req.templateId);
+    const device = req.device ?? DEFAULT_DEVICE;
+    const parsedData = plugin.schema.parse(req.data ?? {}) as Record<string, unknown>;
+
+    const cacheKey = createHash('sha256')
+      .update(
+        JSON.stringify({
+          g: this.fontGeneration,
+          t: req.templateId,
+          d: device.id,
+          w: device.width,
+          h: device.height,
+          p: device.ppi,
+          data: parsedData,
+          asset: req.assetCacheKey ?? req.assetFilePath ?? null,
+        }),
+      )
+      .digest('hex');
+
+    if (req.useCache !== false) {
+      const hit = this.cache.get(cacheKey);
+      if (hit) {
+        // LRU refresh
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, hit);
+        return {
+          pngBuffer: hit.pngBuffer,
+          meta: { ...hit.meta, cached: true },
+        };
+      }
+    }
+
+    const t0 = performance.now();
+
+    return this.withCompiledDocument(req, parsedData, device, async ({
+      doc,
+      pages,
+      overflow,
+      ditherMs,
+      resvgImageRendering,
+    }) => {
       // 即使溢位也回傳第 1 頁預覽圖，方便使用者在 UI 看見超出邊界的現況並精簡文字
       const svg = this.compiler.plainSvg(doc);
 
@@ -198,10 +242,32 @@ export class RenderEngine {
         pngBuffer,
         meta: { ...metaNoCache, cached: false },
       };
-    } finally {
-      if (shadowFsPath) {
-        this.compiler.unmapShadow(shadowFsPath);
-      }
-    }
+    });
+  }
+
+  /**
+   * 直接利用內嵌 Typst 原生輸出零依賴向量 PDF（保留原汁活版排版與字型）。
+   */
+  async renderPdf(req: RenderRequest): Promise<PdfRenderResult> {
+    const plugin = getTemplatePlugin(req.templateId);
+    const device = req.device ?? DEFAULT_DEVICE;
+    const parsedData = plugin.schema.parse(req.data ?? {}) as Record<string, unknown>;
+    const t0 = performance.now();
+
+    return this.withCompiledDocument(req, parsedData, device, ({ doc, pages, overflow, ditherMs }) => {
+      const pdfBuffer = Buffer.from(this.compiler.pdf(doc));
+      return {
+        pdfBuffer,
+        meta: {
+          pages,
+          overflow,
+          width: device.width,
+          height: device.height,
+          renderMs: Math.round((performance.now() - t0) * 10) / 10,
+          ditherMs: Math.round(ditherMs * 10) / 10,
+          bytes: pdfBuffer.length,
+        },
+      };
+    });
   }
 }

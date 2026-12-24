@@ -3,12 +3,21 @@ import {
   AlertTriangle,
   ChevronDown,
   Download,
+  FileCode2,
+  FileImage,
+  FileText,
+  Globe,
   HelpCircle,
   Loader2,
   Printer,
 } from 'lucide-react';
-import { useState } from 'react';
-import type { ConnectedKoboDevice, DeviceSpec, RenderMeta } from '../../../shared/types';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  CardExportFormat,
+  ConnectedKoboDevice,
+  DeviceSpec,
+  RenderMeta,
+} from '../../../shared/types';
 import { KoboRequirementsNote } from './KoboRequirementsNote';
 
 interface EinkPreviewProps {
@@ -25,6 +34,10 @@ interface EinkPreviewProps {
   deploying: boolean;
   onDeploySingle: () => void;
   onDownloadPng: () => void;
+  canExportCard?: boolean;
+  exportingFormat?: CardExportFormat | null;
+  onExportCard?: (format: Exclude<CardExportFormat, 'png'>) => void;
+  initialExportMenuOpen?: boolean;
 }
 
 export function EinkPreview({
@@ -41,12 +54,41 @@ export function EinkPreview({
   deploying,
   onDeploySingle,
   onDownloadPng,
+  canExportCard = true,
+  exportingFormat = null,
+  onExportCard,
+  initialExportMenuOpen = false,
 }: EinkPreviewProps) {
   const [showRequirements, setShowRequirements] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(initialExportMenuOpen);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [exportMenuOpen]);
+
   const activeDevice =
     connectedDevice?.model ?? devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
   const isOverflow = Boolean(meta?.overflow);
   const deviceWarnings = connectedDevice?.powerOptions.warnings ?? [];
+  const isExporting = Boolean(exportingFormat);
+  const canOpenExport = canExportCard || Boolean(previewUrl);
 
   return (
     <aside className="flex w-[420px] shrink-0 flex-col border-l border-[#DFD9CE] bg-[#EFECE4]/65">
@@ -188,16 +230,115 @@ export function EinkPreview({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={!previewUrl || isOverflow}
-            onClick={onDownloadPng}
-            title="下載 1:1 灰階 PNG"
-            className="flex cursor-pointer items-center justify-center gap-1.5 rounded border border-[#D4CEC2] bg-white px-3 py-2.5 text-xs font-medium text-[#141414] transition hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Download className="h-4 w-4" />
-            <span>PNG</span>
-          </button>
+          <div ref={exportMenuRef} className="relative">
+            <button
+              type="button"
+              disabled={!canOpenExport || isExporting}
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+              aria-label="匯出此卡"
+              onClick={() => setExportMenuOpen((v) => !v)}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded border border-[#D4CEC2] bg-white px-3 py-2.5 text-xs font-medium text-[#141414] transition hover:border-[#141414] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isExporting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              <span>{isExporting ? '匯出中...' : '匯出'}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${exportMenuOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                aria-label="選擇匯出格式"
+                className="absolute right-0 bottom-full z-30 mb-2 w-64 overflow-hidden rounded-md border border-[#D4CEC2] bg-white p-1 shadow-xl"
+              >
+                <div className="px-2.5 py-1.5 font-mono-tech text-[10px] font-semibold uppercase tracking-wider text-[#8A847A]">
+                  EXPORT CARD · 匯出此卡
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!previewUrl || isOverflow}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onDownloadPng();
+                  }}
+                  className="flex w-full cursor-pointer items-start gap-2.5 rounded px-2.5 py-2 text-left transition hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FileImage className="mt-0.5 h-4 w-4 shrink-0 text-[#141414]" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#141414]">電子紙影像（PNG）</div>
+                    <div className="text-[10px] leading-snug text-[#6B665E]">
+                      1:1 灰階點陣圖，可直接存入閱讀器
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canExportCard || isExporting}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportCard?.('pdf');
+                  }}
+                  className="flex w-full cursor-pointer items-start gap-2.5 rounded px-2.5 py-2 text-left transition hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#141414]" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#141414]">向量活版（PDF）</div>
+                    <div className="text-[10px] leading-snug text-[#6B665E]">
+                      內建 Typst 原生輸出，保留字型與清晰列印
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canExportCard || isExporting}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportCard?.('markdown');
+                  }}
+                  className="flex w-full cursor-pointer items-start gap-2.5 rounded px-2.5 py-2 text-left transition hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <FileCode2 className="mt-0.5 h-4 w-4 shrink-0 text-[#141414]" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#141414]">結構化 Markdown（.md）</div>
+                    <div className="text-[10px] leading-snug text-[#6B665E]">
+                      附 YAML Frontmatter 與筆記，適用 Obsidian / Notion
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canExportCard || isExporting}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportCard?.('html');
+                  }}
+                  className="flex w-full cursor-pointer items-start gap-2.5 rounded px-2.5 py-2 text-left transition hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Globe className="mt-0.5 h-4 w-4 shrink-0 text-[#141414]" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#141414]">單檔離線網頁（HTML）</div>
+                    <div className="text-[10px] leading-snug text-[#6B665E]">
+                      內嵌圖片與活版樣式，免安裝瀏覽器直接分享
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="pt-0.5">

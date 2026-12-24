@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PREVIEW_DEVICES } from '../server/device/kobo-models.js';
 import { formatBytes, formatDateTimeLabel } from '../shared/format.js';
 import type { AppSettings, ArchivePreviewResult, StorageOverview } from '../shared/types.js';
+import { EinkPreview } from '../web/src/components/EinkPreview.js';
 import { SETTINGS_TABS, SettingsModal, type SettingsTab } from '../web/src/components/SettingsModal.js';
 import { TopBar } from '../web/src/components/TopBar.js';
 
@@ -173,12 +174,14 @@ describe('Settings Formatters & UI Components', () => {
     assert.ok(emptyHtml.includes('目前尚無資料庫備份檔'));
   });
 
-  it('renders Transfer tab with active M2-3 archive controls, M2-4 placeholder, and diff preview', () => {
+  it('renders Transfer tab with active M2-3 archive controls, M2-4 human export controls, and diff preview', () => {
     const html = renderSettingsModal('transfer');
     assert.ok(html.includes('format v1 · 跨版本可攜'));
-    assert.ok(html.includes('M2-4 即將推出'));
+    assert.ok(html.includes('Obsidian / Notion / 離線閱讀'));
     assert.ok(html.includes('匯出完整封存檔（.zip）'));
     assert.ok(html.includes('匯入封存檔並預覽差異'));
+    assert.ok(html.includes('匯出整庫 Markdown 合集（.zip）'));
+    assert.ok(html.includes('匯出整庫離線 HTML（.html）'));
     assert.ok(html.includes('前往書摘庫'));
 
     const samplePreview: ArchivePreviewResult = {
@@ -241,5 +244,44 @@ describe('Settings Formatters & UI Components', () => {
     assert.ok(html.includes('衝突處理策略'));
     assert.ok(html.includes('SQLite WAL'));
     assert.ok(html.includes('<fieldset disabled=""'));
+  });
+
+  it('renders EinkPreview export dropdown with PNG, PDF, Markdown, and HTML actions', () => {
+    const html = renderToStaticMarkup(
+      createElement(EinkPreview, {
+        previewUrl: 'blob:http://localhost/sample',
+        meta: {
+          pages: 1,
+          overflow: false,
+          width: 1072,
+          height: 1448,
+          renderMs: 42,
+          ditherMs: 12,
+          bytes: 48_000,
+          cached: false,
+        },
+        loading: false,
+        error: null,
+        devices: PREVIEW_DEVICES,
+        selectedDeviceId: 'kobo-clara-2e',
+        connectedDevice: null,
+        onSelectDeviceId: () => {},
+        ejectAfter: true,
+        onEjectAfterChange: () => {},
+        deploying: false,
+        onDeploySingle: () => {},
+        onDownloadPng: () => {},
+        canExportCard: true,
+        onExportCard: () => {},
+        initialExportMenuOpen: true,
+      }),
+    );
+
+    assert.ok(html.includes('aria-label="匯出此卡"'));
+    assert.ok(html.includes('role="menu"'));
+    assert.ok(html.includes('電子紙影像（PNG）'));
+    assert.ok(html.includes('向量活版（PDF）'));
+    assert.ok(html.includes('結構化 Markdown（.md）'));
+    assert.ok(html.includes('單檔離線網頁（HTML）'));
   });
 });
